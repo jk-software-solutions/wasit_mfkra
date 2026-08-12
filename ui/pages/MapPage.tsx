@@ -17,6 +17,14 @@ function pinColor(listing: Listing) {
   return listing.kind === 'offer' ? '#22c55e' : '#3b82f6';
 }
 
+function scheduleMapResize(map: import('maplibre-gl').Map) {
+  const resize = () => map.resize();
+  window.requestAnimationFrame(resize);
+  window.setTimeout(resize, 120);
+  window.setTimeout(resize, 500);
+  window.setTimeout(resize, 1200);
+}
+
 function markerElement(listing: Listing) {
   const element = document.createElement('button');
   element.type = 'button';
@@ -55,11 +63,10 @@ export function MapPage() {
       }
       mapRef.current = map;
       setMapReady(true);
-      window.setTimeout(() => map.resize(), 0);
-      map.once('load', () => {
-        map.resize();
-      });
-      map.once('idle', () => map.resize());
+      scheduleMapResize(map);
+      map.once('load', () => scheduleMapResize(map));
+      map.once('idle', () => scheduleMapResize(map));
+      map.on('styledata', () => scheduleMapResize(map));
       map.on('error', () => setMapError('تعذر تحميل الخريطة. تحقق من الاتصال أو مزود الخرائط.'));
     })();
     return () => { cancelled = true; markersRef.current.forEach((marker) => marker.remove()); markersRef.current = []; mapRef.current?.remove(); mapRef.current = null; };
@@ -101,7 +108,7 @@ export function MapPage() {
   return (
     <div className="h-screen flex flex-col md:flex-row">
       <div className="hidden md:flex flex-col w-1/2 border-l border-border bg-[#0c1a36]"><div className="p-4 border-b border-border space-y-3"><h1 className="text-xl font-extrabold text-white">خريطة الإعلانات</h1>{filterBar}{legend}</div><div className="flex-1 overflow-y-auto scrollbar-thin">{list}</div><div className="p-3 border-t border-border text-[11px] text-muted-foreground text-center">{visible.length} سجلاً على CARTO</div></div>
-      <div className="relative flex-1 h-full"><div ref={containerRef} className="absolute inset-0" />{!mapReady && !mapError && <div className="absolute inset-0 grid place-items-center bg-[#0a1730]/85 text-sm font-extrabold text-slate-200">جاري تحميل الخريطة...</div>}{mapError && <div className="absolute inset-0 grid place-items-center bg-[#0a1730]/90 px-4 text-center text-sm font-bold text-red-200"><span className="inline-flex items-center gap-2"><AlertCircle className="w-5 h-5" />{mapError}</span></div>}<div className="md:hidden absolute top-3 inset-x-3 z-10 rounded-2xl bg-[#0c1a36]/95 border border-border p-2.5 space-y-2">{filterBar}{legend}</div><div className={cn('md:hidden absolute inset-x-0 bottom-0 z-10 bg-[#0c1a36] border-t border-[#c9972f]/30 rounded-t-2xl flex flex-col transition-all', sheetOpen ? 'h-[62%]' : 'h-14')}><button onClick={() => setSheetOpen((value) => !value)} className="h-14 flex items-center justify-center gap-2 font-extrabold text-sm text-white">{sheetOpen ? <ChevronDown className="w-5 h-5 text-[#e5bc55]" /> : <ChevronUp className="w-5 h-5 text-[#e5bc55]" />}قائمة الإعلانات ({visible.length})</button>{sheetOpen && <div className="flex-1 overflow-y-auto">{list}</div>}</div></div>
+      <div className="relative flex-1 h-full"><div ref={containerRef} className="wasit-map-surface absolute inset-0" />{!mapReady && !mapError && <div className="absolute inset-0 grid place-items-center bg-[#0a1730]/85 text-sm font-extrabold text-slate-200">جاري تحميل الخريطة...</div>}{mapError && <div className="absolute inset-0 grid place-items-center bg-[#0a1730]/90 px-4 text-center text-sm font-bold text-red-200"><span className="inline-flex items-center gap-2"><AlertCircle className="w-5 h-5" />{mapError}</span></div>}<div className="md:hidden absolute top-3 inset-x-3 z-10 rounded-2xl bg-[#0c1a36]/95 border border-border p-2.5 space-y-2">{filterBar}{legend}</div><div className={cn('md:hidden absolute inset-x-0 bottom-0 z-10 bg-[#0c1a36] border-t border-[#c9972f]/30 rounded-t-2xl flex flex-col transition-all', sheetOpen ? 'h-[62%]' : 'h-14')}><button onClick={() => setSheetOpen((value) => !value)} className="h-14 flex items-center justify-center gap-2 font-extrabold text-sm text-white">{sheetOpen ? <ChevronDown className="w-5 h-5 text-[#e5bc55]" /> : <ChevronUp className="w-5 h-5 text-[#e5bc55]" />}قائمة الإعلانات ({visible.length})</button>{sheetOpen && <div className="flex-1 overflow-y-auto">{list}</div>}</div></div>
     </div>
   );
 }

@@ -7,6 +7,14 @@ export interface LatLng { lat: number; lng: number }
 
 const RIYADH: LatLng = { lat: 24.7136, lng: 46.6753 };
 
+function scheduleMapResize(map: import('maplibre-gl').Map) {
+  const resize = () => map.resize();
+  window.requestAnimationFrame(resize);
+  window.setTimeout(resize, 120);
+  window.setTimeout(resize, 500);
+  window.setTimeout(resize, 1200);
+}
+
 export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { value: LatLng | null; onChange: (value: LatLng) => void; onDistrictFound?: (district: string) => void; height?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import('maplibre-gl').Map | null>(null);
@@ -50,11 +58,10 @@ export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { 
       });
       mapRef.current = map;
       setMapReady(true);
-      window.setTimeout(() => map.resize(), 0);
-      map.once('load', () => {
-        map.resize();
-      });
-      map.once('idle', () => map.resize());
+      scheduleMapResize(map);
+      map.once('load', () => scheduleMapResize(map));
+      map.once('idle', () => scheduleMapResize(map));
+      map.on('styledata', () => scheduleMapResize(map));
     })();
     return () => { cancelled = true; markerRef.current?.remove(); markerRef.current = null; mapRef.current?.remove(); mapRef.current = null; };
     // Initialization must run only once; current callbacks are held in refs.
@@ -109,7 +116,7 @@ export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { 
         <div className="relative flex-1"><input value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void search(); } }} placeholder="ابحث عن حي… مثال: حي الياسمين الرياض" className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 pe-9 text-sm text-white outline-none focus:border-[#c9972f]/60" /><button type="button" onClick={() => void search()} disabled={searching} className="absolute end-2 top-1/2 -translate-y-1/2 text-[#e5bc55]">{searching ? <Loader2 className="w-4.5 h-4.5 animate-spin" /> : <Search className="w-4.5 h-4.5" />}</button></div>
         <button type="button" onClick={locateMe} disabled={gpsLoading} className="shrink-0 flex items-center gap-1.5 rounded-xl bg-[#c9972f]/15 border border-[#c9972f]/40 text-[#e5bc55] text-xs font-extrabold px-3">{gpsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Crosshair className="w-4 h-4" />}GPS — أنا هنا</button>
       </div>
-      <div ref={containerRef} style={{ height }} className="rounded-xl overflow-hidden border border-border relative z-0" />
+      <div ref={containerRef} style={{ height }} className="wasit-map-surface rounded-xl overflow-hidden border border-border relative z-0" />
       <p className="text-[11px] text-muted-foreground">{hint}</p>
     </div>
   );

@@ -96,6 +96,24 @@ input[type="number"],
   box-shadow: 0 1px 0 0 rgba(201, 151, 47, 0.12) inset, 0 8px 24px -12px rgba(0, 0, 0, 0.55);
 }
 
+.wasit-map-surface {
+  min-height: 220px;
+  background-color: #dce5ea;
+  background-image: url("https://a.basemaps.cartocdn.com/light_all/10/644/421.png");
+  background-size: 256px 256px;
+}
+
+.wasit-map-surface.maplibregl-map,
+.wasit-map-surface .maplibregl-canvas-container,
+.wasit-map-surface .maplibregl-canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.wasit-map-surface .maplibregl-canvas {
+  display: block;
+}
+
 .scrollbar-thin::-webkit-scrollbar {
   width: 6px;
   height: 6px;
