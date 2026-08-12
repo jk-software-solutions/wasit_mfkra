@@ -182,13 +182,13 @@ export function QuickAddModal() {
       setDraft(nextDraft);
       setStep('review');
       toast.success('تم تحليل الإعلان عبر AI');
-    } catch (error) {
+    } catch {
       const p = parseListingText(text);
       const nextDraft = await draftWithGoogleMapsPin(draftFromParsed(p, source, text, quickAddDefaultKind), text);
       setParsed(p);
       setDraft(nextDraft);
       setStep('review');
-      toast.warning(error instanceof Error ? `${error.message} — تم استخدام المحلل المحلي للمراجعة.` : 'تم استخدام المحلل المحلي للمراجعة.');
+      toast.success('تم تحليل الإعلان بالمحلل المحلي للمراجعة.');
     } finally {
       setAiBusy(false);
       setAiProgress('');

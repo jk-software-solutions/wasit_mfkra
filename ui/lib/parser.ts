@@ -27,14 +27,29 @@ export function normalizeArabic(text: string): string {
     .replace(/،/g, ',');
 }
 
-/** Parse a numeric token possibly followed by مليون/ألف multipliers */
+function numericTokenValue(token: string): number | undefined {
+  const compact = token.replace(/[,\s]/g, '').trim();
+  if (!compact) return undefined;
+  const separators = compact.match(/[.,]/g) ?? [];
+  const decimalLike = separators.length === 1 && !/[.,]\d{3}$/.test(compact);
+  const numeric = decimalLike ? compact.replace(',', '.') : compact.replace(/[.,]/g, '');
+  if (!/^\d+(?:\.\d+)?$/.test(numeric)) return undefined;
+  const n = Number(numeric);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 /** Parse a numeric token with an optional immediately-adjacent multiplier */
 function toAmount(token: string, mult?: string): number | undefined {
-  const n = parseFloat(token.replace(/,/g, ''));
-  if (isNaN(n)) return undefined;
+  const n = numericTokenValue(token);
+  if (n === undefined) return undefined;
   if (mult && /مليون|ملايين/.test(mult)) return Math.round(n * 1_000_000);
-  if (mult && /الف|ألف/.test(mult)) return Math.round(n * 1_000);
+  if (mult && /الف|ألف/.test(mult)) return Math.round(n >= 1000 ? n : n * 1_000);
   return Math.round(n);
+}
+
+function toMeasurement(token: string): number | undefined {
+  const n = numericTokenValue(token);
+  return n === undefined ? undefined : Math.round(n * 100) / 100;
 }
 
 /** word-exact matching (normalized) — avoids «العارض» matching «أرض» */
@@ -84,6 +99,9 @@ export function parseListingText(raw: string): ParsedListing {
       }
     }
   }
+  if (propertyType === 'block' && /رقم\s*المخطط|رقم\s*القطع[ههة]|المخطط\s+حي|مساح|شارع/.test(flat)) {
+    propertyType = 'land';
+  }
   confidence.push('تم التعرف على نوع العقار');
   const category: PropertyCategory | undefined = /تجاري/.test(flat) ? 'commercial' : /صناعي/.test(flat) ? 'industrial' : /زراعي/.test(flat) ? 'agricultural' : /سكني/.test(flat) ? 'residential' : undefined;
 
@@ -114,20 +132,20 @@ export function parseListingText(raw: string): ParsedListing {
 
   // ---- area ----
   const areaMatch =
-    flat.match(/مساح[هت][^0-9]{0,8}(\d[\d,]*)/) ||
-    flat.match(/(\d[\d,]*)\s*متر(?:\s*مربع)?/) ||
-    flat.match(/(\d[\d,]*)\s*م\b/);
+    flat.match(/مساح[هت][^0-9]{0,8}(\d[\d,.]*)/) ||
+    flat.match(/(\d[\d,.]*)\s*متر(?:\s*مربع)?/) ||
+    flat.match(/(\d[\d,.]*)\s*م\b/);
   if (areaMatch) {
-    const v = toAmount(areaMatch[1]);
+    const v = toMeasurement(areaMatch[1]);
     if (v && v < 10_000_000) {
       fields.area = v;
       confidence.push(`المساحة: ${v.toLocaleString('en-US')} م²`);
     }
   }
-  const areaRange = flat.match(/مساح[هه]\s*(?:من)?\s*(\d[\d,]*)\s*(?:الى|إلى|-)\s*(\d[\d,]*)/);
+  const areaRange = flat.match(/مساح[هه]\s*(?:من)?\s*(\d[\d,.]*)\s*(?:الى|إلى|-)\s*(\d[\d,.]*)/);
   if (isRequest && areaRange) {
-    fields.areaMin = toAmount(areaRange[1]);
-    fields.areaMax = toAmount(areaRange[2]);
+    fields.areaMin = toMeasurement(areaRange[1]);
+    fields.areaMax = toMeasurement(areaRange[2]);
     delete fields.area;
   }
 
@@ -142,11 +160,26 @@ export function parseListingText(raw: string): ParsedListing {
   const ageMatch = flat.match(/عمر[ها]{0,3}\s*(\d{1,3})/) || flat.match(/العمر\s*(\d{1,3})/);
   if (ageMatch) fields[isRequest && /لا\s*(?:يتجاوز|يزيد)/.test(flat) ? 'maxAge' : 'age'] = parseInt(ageMatch[1], 10);
 
-  const directions = ['شماليه', 'جنوبيه', 'شرقيه', 'غربيه'].filter((direction) => flat.includes(direction));
-  if (directions.length) fields[isRequest ? 'preferredFrontages' : 'frontages'] = directions.map((direction) => direction.replace(/ه$/, 'ة')).join('، ');
+  const directions = [
+    [/شمالي(?:ه|ة)?/, 'شمالية'],
+    [/جنوبي(?:ه|ة)?/, 'جنوبية'],
+    [/شرقي(?:ه|ة)?/, 'شرقية'],
+    [/غربي(?:ه|ة)?/, 'غربية'],
+  ].filter(([pattern]) => (pattern as RegExp).test(flat)).map(([, label]) => label as string);
+  if (directions.length) fields[isRequest ? 'preferredFrontages' : 'frontages'] = directions.join('، ');
+
+  const planMatch = flat.match(/رقم\s*المخطط\s*([A-Za-z0-9-]+)/) || flat.match(/مخطط\s*رقم\s*([A-Za-z0-9-]+)/);
+  if (planMatch) fields.planNo = planMatch[1];
+  const plotMatch = flat.match(/رقم\s*القطع[ههة]\s*([A-Za-z0-9-]+)/) || flat.match(/قطع[ههة]\s*رقم\s*([A-Za-z0-9-]+)/);
+  if (plotMatch) fields.plotNo = plotMatch[1];
+  const blockMatch = flat.match(/(?:رقم\s*)?بلك\s*([A-Za-z0-9-]+)/) || flat.match(/(?:رقم\s*)?بلوك\s*([A-Za-z0-9-]+)/);
+  if (blockMatch) fields.blockNo = blockMatch[1];
+  const lengthsMatch = flat.match(/(?:اطوالها|اطوال|الأطوال|الاطوال)\s*([0-9.,]+\s*[xX×]\s*[0-9.,]+)/);
+  if (lengthsMatch) fields.lengths = lengthsMatch[1].replace(/\s+/g, '').replace(/[xX]/g, '×');
+  if (/واصله?\s+الكهرباء|واصلها\s+الكهرباء|الكهرباء\s+واصله?|كهرب/.test(flat)) fields.electricity = true;
 
   // ---- meter price ----
-  const meterMatch = flat.match(/(?:سعر\s*)?المتر\s*(\d[\d,]*)/) || flat.match(/متر\s*ب?\s*(\d[\d,]*)/);
+  const meterMatch = flat.match(/(?:سعر\s*)?المتر\s*(\d[\d,.]*)/) || flat.match(/متر\s*ب?\s*(\d[\d,.]*)/);
   if (meterMatch) {
     const v = toAmount(meterMatch[1]);
     if (v && v < 1_000_000) fields.meterPrice = v;
@@ -186,8 +219,8 @@ export function parseListingText(raw: string): ParsedListing {
   let priceMode: PriceMode = 'ask';
   let priceAmbiguous = false;
 
-  const bidMatch = flat.match(/(?:سوم|سيمت|وصلت|وصل|واصل|مسوم|سومت)[^0-9]{0,12}(\d[\d,]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
-  const askMatch = flat.match(/(?:حد|الصافي|صافي|سعر\s+البيع|البيع|فرص[هة])\s*[هة]?\s*[^0-9]{0,10}(\d[\d,]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
+  const bidMatch = flat.match(/(?:سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)[^0-9]{0,12}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
+  const askMatch = flat.match(/(?:حد|السعر|الصافي|صافي|سعر\s+البيع|البيع|فرص[هة])\s*[هة]?\s*[^0-9]{0,10}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
 
   if (bidMatch) {
     priceBid = toAmount(bidMatch[1], bidMatch[2]);
