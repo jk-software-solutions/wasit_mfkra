@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { MemoryRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router';
 import { AppProvider, useApp } from '@/ui/context/AppContext';
 import { Layout } from '@/ui/components/Layout';
 import { Dashboard } from '@/ui/pages/Dashboard';
@@ -55,10 +55,10 @@ function AppInner() {
 
 export default function App() {
   return (
-    <MemoryRouter>
+    <BrowserRouter>
       <AppProvider>
         <AppInner />
       </AppProvider>
-    </MemoryRouter>
+    </BrowserRouter>
   );
 }
