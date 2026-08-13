@@ -17,7 +17,7 @@ type Step = 'input' | 'review';
 const TABS: Array<{ key: Tab; label: string; icon: typeof Keyboard; hint: string }> = [
   { key: 'manual', label: 'إدخال يدوي', icon: Keyboard, hint: 'اختر النوع وعبّئ الحقول' },
   { key: 'paste', label: 'لصق واتساب', icon: MessageSquareText, hint: 'حلّل نص إعلان جاهز' },
-  { key: 'voice', label: 'إدخال صوتي', icon: Mic, hint: 'تحدث وسنستخرج البيانات' },
+  { key: 'voice', label: 'إدخال صوتي', icon: Mic, hint: 'تحدث ثم راجع النص' },
 ];
 
 function inferTitleTypeLabel(rawText: string, draft: Draft): string | undefined {
@@ -150,7 +150,7 @@ export function QuickAddModal() {
       recorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
         const audio = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        void transcribeAndAnalyze(audio);
+        void transcribeVoice(audio);
       };
       mediaRecorderRef.current = recorder;
       recorder.start();
@@ -207,19 +207,20 @@ export function QuickAddModal() {
     }
   };
 
-  const transcribeAndAnalyze = async (audio: Blob) => {
+  const transcribeVoice = async (audio: Blob) => {
     if (audio.size <= 0) {
       toast.error('التسجيل فارغ.');
       return;
     }
     setAiBusy(true);
-    setAiProgress('يتم تحويل الصوت إلى نص عبر Groq Whisper...');
+    setAiProgress('يتم تحويل الصوت إلى نص...');
     try {
       const text = await transcribeWithServerAI(audio);
       setVoiceText(text);
-      await analyze(text, 'voice');
+      toast.success('تم تفريغ الصوت. راجع النص ثم اضغط زر التحليل.');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'تعذر تحليل الصوت.');
+      toast.error(error instanceof Error ? error.message : 'تعذر تفريغ الصوت.');
+    } finally {
       setAiBusy(false);
       setAiProgress('');
     }
@@ -345,7 +346,7 @@ export function QuickAddModal() {
                   />
                   {aiProgress && <p className="text-xs font-bold text-[#e5bc55] text-center">{aiProgress}</p>}
                   <button
-                    disabled={aiBusy}
+                    disabled={aiBusy || !voiceText.trim()}
                     onClick={() => void analyze(voiceText, 'voice')}
                     className="w-full gold-gradient text-[#0f1f3d] font-extrabold rounded-xl py-3 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all"
                   >
