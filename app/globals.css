@@ -99,7 +99,7 @@ input[type="number"],
 .wasit-map-surface {
   min-height: 220px;
   background-color: #dce5ea;
-  background-image: url("https://a.basemaps.cartocdn.com/light_all/10/644/421.png");
+  background-image: url("https://tile.openstreetmap.org/10/644/421.png");
   background-size: 256px 256px;
 }
 

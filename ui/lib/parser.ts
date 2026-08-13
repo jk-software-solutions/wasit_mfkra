@@ -249,6 +249,22 @@ export function parseListingText(raw: string): ParsedListing {
   if (priceBid !== undefined) confidence.push(`السوم: ${priceBid.toLocaleString('en-US')} ر.س`);
   if (priceAsk !== undefined) confidence.push(`الحد: ${priceAsk.toLocaleString('en-US')} ر.س`);
 
+  const area = typeof fields.area === 'number' ? fields.area : undefined;
+  const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
+  if ((propertyType === 'land' || propertyType === 'block') && area) {
+    if (meterPrice && priceAsk === undefined && priceBid === undefined) {
+      priceAsk = landTotalFromMeter(meterPrice, area);
+      if (priceAsk !== undefined) confidence.push(`تم حساب قيمة الأرض من سعر المتر: ${priceAsk.toLocaleString('en-US')} ر.س`);
+    } else if (!meterPrice) {
+      const basis = priceAsk ?? priceBid;
+      const calculatedMeter = landMeterFromTotal(basis, area);
+      if (calculatedMeter) {
+        fields.meterPrice = calculatedMeter;
+        confidence.push(`تم حساب سعر المتر: ${calculatedMeter.toLocaleString('en-US')} ر.س`);
+      }
+    }
+  }
+
   return { kind, propertyType, category, status, district, city, priceBid, priceAsk, priceMode, priceAmbiguous, fields, confidence };
 }
 

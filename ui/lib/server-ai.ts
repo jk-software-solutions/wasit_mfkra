@@ -1,4 +1,4 @@
-import type { ParsedListing } from '@/ui/lib/parser';
+import { landMeterFromTotal, landTotalFromMeter, type ParsedListing } from './parser';
 import type { ListingKind, PropertyCategory, PropertyType } from '@/ui/types';
 
 export type ServerPropertyData = {
@@ -52,12 +52,15 @@ export type ServerPropertyData = {
   confidence: number;
 };
 
-export async function extractPropertyWithServerAI(text: string): Promise<ServerPropertyData> {
+export async function extractPropertyWithServerAI(text: string, timeoutMs = 15000): Promise<ServerPropertyData> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   const response = await fetch('/api/extract-property', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    signal: controller.signal,
     body: JSON.stringify({ text }),
-  });
+  }).finally(() => window.clearTimeout(timeout));
   const body = (await response.json().catch(() => null)) as (ServerPropertyData & { error?: string }) | null;
   if (!response.ok || !body) {
     throw new Error(body?.error || 'تعذر تحليل النص عبر AI.');
@@ -146,7 +149,18 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
     `AI Gemini: ثقة ${Math.round(data.confidence * 100)}%`,
     ...data.missingFields.slice(0, 4).map((field) => `يراجع: ${field}`),
   ];
-  const priceAsk = kind === 'request' ? (data.maximumBudget ?? data.price ?? undefined) : (data.price ?? undefined);
+  let priceAsk = kind === 'request' ? (data.maximumBudget ?? data.price ?? undefined) : (data.price ?? undefined);
+  const area = typeof fields.area === 'number' ? fields.area : undefined;
+  const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
+  if ((propertyType === 'land' || propertyType === 'block') && area) {
+    if (meterPrice && priceAsk === undefined && !data.priceBid) {
+      priceAsk = landTotalFromMeter(meterPrice, area);
+    } else if (!meterPrice) {
+      const basis = priceAsk ?? data.priceBid ?? undefined;
+      const calculatedMeter = landMeterFromTotal(basis, area);
+      if (calculatedMeter) fields.meterPrice = calculatedMeter;
+    }
+  }
 
   return {
     kind,

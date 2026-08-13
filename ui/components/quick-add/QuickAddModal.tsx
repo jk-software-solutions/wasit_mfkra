@@ -115,6 +115,7 @@ export function QuickAddModal() {
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const analysisRunRef = useRef(0);
 
   // reset when opened
   useEffect(() => {
@@ -173,25 +174,36 @@ export function QuickAddModal() {
       return;
     }
     setAiBusy(true);
-    setAiProgress(source === 'voice' ? 'يتم تحليل التفريغ عبر Gemini...' : 'يتم تحليل النص عبر Gemini...');
+    setAiProgress(source === 'voice' ? 'يتم تحليل التفريغ محلياً...' : 'يتم تحليل النص محلياً...');
+    const runId = ++analysisRunRef.current;
     try {
-      const serverData = await extractPropertyWithServerAI(text);
-      const p = parsedListingFromServerAI(serverData, quickAddDefaultKind);
-      const nextDraft = await draftWithGoogleMapsPin(draftFromParsed(p, source, text, quickAddDefaultKind), text);
-      setParsed(p);
-      setDraft(nextDraft);
+      const localParsed = parseListingText(text);
+      const localDraft = await draftWithGoogleMapsPin(draftFromParsed(localParsed, source, text, quickAddDefaultKind), text);
+      const localSnapshot = JSON.stringify(localDraft);
+      setParsed(localParsed);
+      setDraft(localDraft);
       setStep('review');
-      toast.success('تم تحليل الإعلان عبر AI');
+      setAiBusy(false);
+      setAiProgress('يتم تحسين التحليل عبر Gemini في الخلفية...');
+      toast.success('تم تحليل الإعلان فورياً للمراجعة.');
+
+      try {
+        const serverData = await extractPropertyWithServerAI(text);
+        if (analysisRunRef.current !== runId) return;
+        const aiParsed = parsedListingFromServerAI(serverData, quickAddDefaultKind);
+        const aiDraft = await draftWithGoogleMapsPin(draftFromParsed(aiParsed, source, text, quickAddDefaultKind), text);
+        setParsed(aiParsed);
+        setDraft((current) => (JSON.stringify(current) === localSnapshot ? aiDraft : current));
+        toast.success('تم تحسين التحليل عبر AI.');
+      } catch {
+        if (analysisRunRef.current === runId) toast.info('اكتمل التحليل المحلي، وتعذر تحسينه عبر AI حالياً.');
+      } finally {
+        if (analysisRunRef.current === runId) setAiProgress('');
+      }
     } catch {
-      const p = parseListingText(text);
-      const nextDraft = await draftWithGoogleMapsPin(draftFromParsed(p, source, text, quickAddDefaultKind), text);
-      setParsed(p);
-      setDraft(nextDraft);
-      setStep('review');
-      toast.success('تم تحليل الإعلان بالمحلل المحلي للمراجعة.');
-    } finally {
       setAiBusy(false);
       setAiProgress('');
+      toast.error('تعذر تحليل النص. جرّب نصاً أوضح.');
     }
   };
 

@@ -152,6 +152,7 @@ function FieldInput({
 
 export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: Draft) => void }) {
   const [uploadingImages, setUploadingImages] = useState(false);
+  const isLandLike = draft.propertyType === 'land' || draft.propertyType === 'block';
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     const next = { ...draft, [key]: value };
@@ -164,21 +165,36 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
   const setField = (key: string, value: string | number | boolean | undefined) => {
     const fields = { ...draft.fields, [key]: value };
     const next = { ...draft, fields };
-    // land: سعر المتر → السعر الإجمالي
-    if ((draft.propertyType === 'land' || draft.propertyType === 'block') && (key === 'meterPrice' || key === 'area')) {
-      const total = landTotalFromMeter(
-        key === 'meterPrice' ? (value as number) : (fields.meterPrice as number),
-        key === 'area' ? (value as number) : (fields.area as number),
-      );
-      if (total !== undefined) next.priceAsk = total;
+    if (isLandLike && (key === 'meterPrice' || key === 'area')) {
+      const area = typeof fields.area === 'number' ? fields.area : undefined;
+      const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
+      if (area && meterPrice) {
+        const total = landTotalFromMeter(meterPrice, area);
+        if (total !== undefined) {
+          if (next.priceAsk !== undefined || next.priceBid === undefined) next.priceAsk = total;
+          else next.priceBid = total;
+        }
+      } else if (area) {
+        const basis = next.priceAsk ?? next.priceBid;
+        const calculatedMeter = landMeterFromTotal(basis, area);
+        if (calculatedMeter) next.fields = { ...next.fields, meterPrice: calculatedMeter };
+      }
     }
     onChange(next);
   };
 
   const setPriceAsk = (v?: number) => {
     const next = { ...draft, priceAsk: v };
-    // land: السعر الإجمالي → سعر المتر
-    if ((draft.propertyType === 'land' || draft.propertyType === 'block') && v && draft.fields.area) {
+    if (isLandLike && v && draft.fields.area) {
+      const mp = landMeterFromTotal(v, draft.fields.area as number);
+      if (mp) next.fields = { ...next.fields, meterPrice: mp };
+    }
+    onChange(next);
+  };
+
+  const setPriceBid = (v?: number) => {
+    const next = { ...draft, priceBid: v };
+    if (isLandLike && draft.priceAsk === undefined && v && draft.fields.area) {
       const mp = landMeterFromTotal(v, draft.fields.area as number);
       if (mp) next.fields = { ...next.fields, meterPrice: mp };
     }
@@ -376,7 +392,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
             type="text"
             inputMode="numeric"
             value={formatInputNumber(draft.priceBid)}
-            onChange={(e) => set('priceBid', parseInputNumber(e.target.value))}
+            onChange={(e) => setPriceBid(parseInputNumber(e.target.value))}
             className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#c9972f]/60 nums-latin"
           />
         </label>}

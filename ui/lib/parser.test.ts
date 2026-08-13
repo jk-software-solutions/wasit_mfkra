@@ -26,6 +26,7 @@ describe('parseListingText', () => {
     expect(parsed.fields.blockNo).toBe('855');
     expect(parsed.fields.lengths).toBe('26.17×30.02');
     expect(parsed.fields.electricity).toBe(true);
+    expect(parsed.fields.meterPrice).toBe(1282);
     expect(parsed.priceAsk).toBe(1_000_000);
     expect(parsed.priceBid).toBe(950_000);
     expect(parsed.priceMode).toBe('bid');
