@@ -107,11 +107,11 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg bg-[#0f1f3d] border-[#c9972f]/25 text-white max-h-[90vh] overflow-y-auto scrollbar-thin">
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-xl bg-[#0f1f3d] border-[#c9972f]/25 text-white max-h-[92dvh] overflow-x-hidden overflow-y-auto scrollbar-thin p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="text-lg font-extrabold flex items-center gap-2">
             <span className="w-8 h-8 rounded-lg gold-gradient flex items-center justify-center text-base">📤</span>
-            مشاركة ذكية — {listing.title}
+            <span className="min-w-0 break-words">مشاركة ذكية — {listing.title}</span>
           </DialogTitle>
         </DialogHeader>
 
@@ -135,7 +135,7 @@ export function ShareDialog({
         </div>
 
         {/* recipient */}
-        <div className="grid grid-cols-2 gap-2.5 mt-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
           <div className="space-y-1.5">
             <Label className="text-xs text-muted-foreground">اسم المستلم (للسجل)</Label>
             <Input
@@ -165,7 +165,7 @@ export function ShareDialog({
               {copied ? 'تم النسخ' : 'نسخ'}
             </button>
           </div>
-          <pre className="whitespace-pre-wrap text-sm leading-relaxed rounded-xl border border-[#c9972f]/20 bg-[#0a1730] p-3.5 font-[inherit] text-slate-100 max-h-48 overflow-y-auto scrollbar-thin">
+          <pre className="whitespace-pre-wrap break-words text-sm leading-relaxed rounded-xl border border-[#c9972f]/20 bg-[#0a1730] p-3.5 font-[inherit] text-slate-100 max-h-48 overflow-y-auto scrollbar-thin">
             {message}
           </pre>
         </div>
@@ -209,8 +209,8 @@ export function ShareDialog({
               </label>
             ))}
           </div>
-          <div className="grid grid-cols-[1fr_auto] gap-2">
-            <Input readOnly value={publicUrl} placeholder="لم يتم إنشاء رابط عام بعد" className="bg-secondary/50 border-border text-xs nums-latin" />
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <Input readOnly value={publicUrl} placeholder="لم يتم إنشاء رابط عام بعد" className="min-w-0 bg-secondary/50 border-border text-xs nums-latin" />
             <button
               type="button"
               disabled={publicBusy}
@@ -223,8 +223,8 @@ export function ShareDialog({
           {publicLinks.length > 0 && (
             <div className="space-y-1.5">
               {publicLinks.map((link) => (
-                <div key={link.id} className="flex items-center justify-between gap-2 rounded-lg bg-secondary/40 border border-border px-2.5 py-2 text-xs">
-                  <span className="font-bold text-slate-200 truncate">{link.title}</span>
+                <div key={link.id} className="flex items-center justify-between gap-2 rounded-lg bg-secondary/40 border border-border px-2.5 py-2 text-xs min-w-0">
+                  <span className="min-w-0 font-bold text-slate-200 truncate">{link.title}</span>
                   <button
                     type="button"
                     onClick={async () => {

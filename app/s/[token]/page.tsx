@@ -37,11 +37,18 @@ export default async function SharePage({ params }: SharePageProps) {
   const { token } = await params;
   const result = await getDb().query(
     `
-      select title, snapshot, expires_at, created_at
-      from share_snapshots
-      where token_hash = $1
-        and revoked_at is null
-        and (expires_at is null or expires_at > now())
+      select s.title, s.snapshot, s.expires_at, s.created_at
+      from share_snapshots s
+      join workspace_snapshots w on w.user_id = s.user_id
+      where s.token_hash = $1
+        and s.revoked_at is null
+        and (s.expires_at is null or s.expires_at > now())
+        and exists (
+          select 1
+          from jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value)
+          where record.value->>'id' = s.record_id
+            and coalesce(record.value->>'deletedAt', '') = ''
+        )
       limit 1
     `,
     [hashToken(token)],

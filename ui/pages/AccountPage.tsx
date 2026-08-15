@@ -49,6 +49,7 @@ export function AccountPage() {
   const [shareMessage, setShareMessage] = useState('');
   const [shareBusy, setShareBusy] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [publicOptions, setPublicOptions] = useState<PublicShareOptions>({
     includePrice: true,
     includeAskingPrice: true,
@@ -176,6 +177,25 @@ export function AccountPage() {
   const signOut = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     window.location.reload();
+  };
+
+  const deleteAccount = async () => {
+    const confirmation = window.prompt(`لحذف الحساب نهائياً اكتب البريد التالي:\n${profile.email}`);
+    if (confirmation?.trim().toLowerCase() !== profile.email.toLowerCase()) {
+      if (confirmation !== null) toast.error('لم يتم حذف الحساب، البريد غير مطابق.');
+      return;
+    }
+    setDeletingAccount(true);
+    try {
+      const response = await fetch('/api/auth/profile', { method: 'DELETE' });
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new Error(body?.error || 'تعذر حذف الحساب.');
+      toast.success('تم حذف الحساب وبياناته.');
+      window.location.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر حذف الحساب.');
+      setDeletingAccount(false);
+    }
   };
 
   const renderSharing = () => (
@@ -320,6 +340,21 @@ export function AccountPage() {
               <button onClick={saveProfile} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl gold-gradient text-[#0f1f3d]"><Save className="w-4 h-4" />حفظ البيانات</button>
               <button onClick={() => void signOut()} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl border border-border text-slate-200"><LogOut className="w-4 h-4" />تسجيل الخروج</button>
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-red-500/25 bg-red-500/5 card-glow p-5">
+            <h2 className="font-extrabold text-red-200 flex items-center gap-2"><Trash2 className="w-5 h-5" />حذف الحساب</h2>
+            <p className="mt-2 text-sm leading-7 text-red-100/80">
+              حذف الحساب يزيل بيانات مساحة العمل وروابط المشاركة العامة والصور المرتبطة بالحساب من السيرفر. هذا الإجراء نهائي ولا يمكن التراجع عنه.
+            </p>
+            <button
+              type="button"
+              disabled={deletingAccount}
+              onClick={() => void deleteAccount()}
+              className="mt-4 rounded-xl border border-red-400/40 bg-red-500/15 px-4 py-2.5 text-sm font-extrabold text-red-100 hover:bg-red-500/25 disabled:opacity-60"
+            >
+              {deletingAccount ? 'جاري حذف الحساب...' : 'حذف حسابي نهائياً'}
+            </button>
           </section>
 
           <section className="rounded-2xl border border-border bg-card card-glow p-5">

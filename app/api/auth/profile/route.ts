@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { z } from "zod";
-import { requireAuthenticatedRequest } from "@/lib/app-auth";
+import { clearSession, requireAuthenticatedRequest } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -11,6 +13,10 @@ const schema = z.object({
   falLicense: z.string().trim().max(80).optional().or(z.literal("")),
   timezone: z.string().trim().min(1).max(80).default("Asia/Riyadh"),
 });
+
+function imageRoot() {
+  return process.env.PROPERTY_IMAGE_DIR || join(process.cwd(), ".data", "property-images");
+}
 
 export async function PUT(request: Request) {
   const { user, response } = await requireAuthenticatedRequest();
@@ -48,4 +54,23 @@ export async function PUT(request: Request) {
     },
     message: "تم حفظ بيانات الملف الشخصي.",
   });
+}
+
+export async function DELETE() {
+  const { user, response } = await requireAuthenticatedRequest();
+  if (response || !user) {
+    return response;
+  }
+
+  const files = await readdir(imageRoot()).catch(() => []);
+  await Promise.allSettled(
+    files
+      .filter((file) => file.startsWith(`${user.id}_`))
+      .map((file) => rm(join(imageRoot(), file), { force: true })),
+  );
+
+  await getDb().query("delete from app_users where id = $1", [user.id]);
+  await clearSession();
+
+  return NextResponse.json({ ok: true });
 }

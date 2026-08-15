@@ -1,6 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { revokePublicSharesForRecord } from '@/ui/lib/public-share';
 import type {
   ActivityLog,
   ActivityType,
@@ -53,6 +54,17 @@ const listeners = new Set<() => void>();
 
 export const uid = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 const now = () => new Date().toISOString();
+
+function deletePropertyImages(images: Listing['images']): void {
+  const ids = images.map((image) => image.id).filter(Boolean);
+  if (!ids.length || typeof window === 'undefined') return;
+
+  void fetch('/api/property-images', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  }).catch(() => undefined);
+}
 
 function asObject(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : {};
@@ -481,6 +493,7 @@ export const db = {
     setState((current) => ({ ...current, listings: current.listings.map((listing) => listing.id === id ? { ...listing, status: listing.kind === 'offer' ? 'for_sale' : 'buy', archivedAt: undefined, archiveReason: undefined, lastRefreshedAt: now(), updatedAt: now() } : listing), activity: logActivity(current, 'restored', 'تمت استعادة الإعلان', id) }));
   },
   deleteListing(id: string) {
+    void revokePublicSharesForRecord(id).catch(() => undefined);
     setState((current) => {
       const listing = current.listings.find((item) => item.id === id);
       return {
@@ -499,6 +512,11 @@ export const db = {
     }));
   },
   deleteListingPermanently(id: string) {
+    const listing = state.listings.find((item) => item.id === id);
+    if (listing) {
+      deletePropertyImages(listing.images);
+    }
+    void revokePublicSharesForRecord(id).catch(() => undefined);
     setState((current) => ({ ...current, listings: current.listings.filter((listing) => listing.id !== id), reminders: current.reminders.filter((item) => item.listingId !== id) }));
   },
   addContact(input: Omit<Contact, 'id' | 'lastContactAt'>) {

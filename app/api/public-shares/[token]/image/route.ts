@@ -10,7 +10,24 @@ function imageRoot() { return process.env.PROPERTY_IMAGE_DIR || join(process.cwd
 
 export async function GET(_request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params;
-  const result = await getDb().query(`select user_id, snapshot from share_snapshots where token_hash = $1 and revoked_at is null and (expires_at is null or expires_at > now()) limit 1`, [hashToken(token)]);
+  const result = await getDb().query(
+    `
+      select s.user_id, s.snapshot
+      from share_snapshots s
+      join workspace_snapshots w on w.user_id = s.user_id
+      where s.token_hash = $1
+        and s.revoked_at is null
+        and (s.expires_at is null or s.expires_at > now())
+        and exists (
+          select 1
+          from jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value)
+          where record.value->>'id' = s.record_id
+            and coalesce(record.value->>'deletedAt', '') = ''
+        )
+      limit 1
+    `,
+    [hashToken(token)],
+  );
   if (!result.rows[0]) return NextResponse.json({ error: 'الصورة غير متاحة.' }, { status: 404 });
   const snapshot = result.rows[0].snapshot as PublicShareSnapshot;
   const imageId = snapshot.imageId;

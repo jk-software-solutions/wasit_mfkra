@@ -91,3 +91,27 @@ export async function POST(request: Request) {
     url: `${publicAppUrl(request)}/s/${token}`,
   });
 }
+
+export async function DELETE(request: Request) {
+  const { user, response } = await requireAuthenticatedRequest();
+  if (response || !user) {
+    return response;
+  }
+
+  const recordId = new URL(request.url).searchParams.get("recordId")?.trim();
+  if (!recordId) {
+    return NextResponse.json({ error: "recordId مطلوب لإلغاء روابط السجل." }, { status: 400 });
+  }
+
+  const result = await getDb().query(
+    `
+      update share_snapshots
+      set revoked_at = coalesce(revoked_at, now())
+      where user_id = $1 and record_id = $2
+      returning id
+    `,
+    [user.id, recordId],
+  );
+
+  return NextResponse.json({ revoked: result.rowCount ?? 0 });
+}
