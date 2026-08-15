@@ -83,3 +83,11 @@ export async function revokePublicShare(id: string): Promise<void> {
     throw new Error(body?.error || 'تعذر إلغاء الرابط العام.');
   }
 }
+
+export async function revokePublicSharesForRecord(recordId: string): Promise<void> {
+  const response = await fetch(`/api/shares?recordId=${encodeURIComponent(recordId)}`, { method: 'DELETE' });
+  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  if (!response.ok) {
+    throw new Error(body?.error || 'تعذر إلغاء روابط السجل العامة.');
+  }
+}
