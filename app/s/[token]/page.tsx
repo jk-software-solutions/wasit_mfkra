@@ -48,6 +48,7 @@ export default async function SharePage({ params }: SharePageProps) {
           from jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value)
           where record.value->>'id' = s.record_id
             and coalesce(record.value->>'deletedAt', '') = ''
+            and coalesce(record.value->>'archivedAt', '') = ''
         )
       limit 1
     `,

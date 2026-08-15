@@ -487,6 +487,7 @@ export const db = {
     });
   },
   archiveListing(id: string, reason: ArchiveReason, commission?: Commission) {
+    void revokePublicSharesForRecord(id).catch(() => undefined);
     setState((current) => ({ ...current, listings: current.listings.map((listing) => listing.id === id ? { ...listing, status: reason === 'sold_by_me' ? (listing.kind === 'offer' ? 'closed' : 'fulfilled') : 'archived', archivedAt: now(), archiveReason: reason, commission, updatedAt: now() } : listing), reminders: current.reminders.map((item) => item.listingId === id ? { ...item, status: 'completed' } : item), activity: logActivity(current, 'archived', 'تمت أرشفة الإعلان', id) }));
   },
   restoreListing(id: string) {
