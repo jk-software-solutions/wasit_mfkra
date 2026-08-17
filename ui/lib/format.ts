@@ -16,7 +16,8 @@ export const parseInputNumber = (value: string): number | undefined => {
     .replace(/[۰-۹]/g, (digit) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
     .replace(/[٬،\s]/g, '');
   const separatorCount = (normalizedDigits.match(/[.,]/g) ?? []).length;
-  const decimalLike = separatorCount === 1 && !/[.,]\d{3}$/.test(normalizedDigits);
+  const fractionLength = separatorCount === 1 ? normalizedDigits.split(/[.,]/)[1]?.length ?? 0 : 0;
+  const decimalLike = separatorCount === 1 && fractionLength > 0 && fractionLength <= 2 && !/[.,]\d{3}$/.test(normalizedDigits);
   const numeric = decimalLike ? normalizedDigits.replace(',', '.') : normalizedDigits.replace(/[.,]/g, '');
   if (!/^\d+(?:\.\d+)?$/.test(numeric)) return undefined;
   const parsed = Number(numeric);

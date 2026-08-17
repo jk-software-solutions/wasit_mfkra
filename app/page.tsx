@@ -70,7 +70,7 @@ export default function Home() {
     setMessage('');
     try {
       let endpoint = '/api/auth/login';
-      let payload: Record<string, string> = {};
+      let payload: Record<string, string | boolean> = {};
       if (mode === 'login') {
         payload = { identifier: String(form.get('identifier') || ''), password: String(form.get('password') || '') };
       } else if (mode === 'register') {
@@ -82,6 +82,8 @@ export default function Home() {
           phone: String(form.get('phone') || ''),
           falLicense: String(form.get('falLicense') || ''),
           referralCode: String(form.get('referralCode') || ''),
+          termsAccepted: form.get('termsAccepted') === 'on',
+          marketingConsent: form.get('marketingConsent') === 'on',
         };
       } else if (mode === 'confirm') {
         endpoint = '/api/auth/confirm-email';
@@ -108,10 +110,10 @@ export default function Home() {
       if (body.user) {
         await enterApp(body.user);
       } else if (mode === 'register') {
-        setEmail(body.email || payload.email);
+        setEmail(body.email || String(payload.email || ''));
         setMode('confirm');
       } else if (mode === 'forgot') {
-        setEmail(payload.email);
+        setEmail(String(payload.email || ''));
         setMode('reset');
       } else if (mode === 'reset') {
         const sessionResponse = await fetch('/api/auth/session', { cache: 'no-store' });
@@ -177,6 +179,28 @@ export default function Home() {
             {mode === 'login' && <AuthInput name="identifier" label="البريد أو الجوال" autoComplete="username" required />}
             {(mode === 'login' || mode === 'register' || mode === 'reset') && (
               <AuthInput name="password" label={mode === 'reset' ? 'كلمة المرور الجديدة' : 'كلمة المرور'} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={8} required />
+            )}
+            {mode === 'register' && (
+              <div className="grid gap-2 rounded-xl border border-slate-600/40 bg-[#0a1730]/60 p-3 text-xs leading-6 text-slate-300">
+                <label className="flex items-start gap-2">
+                  <input name="termsAccepted" type="checkbox" required className="mt-1 size-4 accent-[#c9972f]" />
+                  <span>
+                    أوافق على{' '}
+                    <a href="/terms#agreement" target="_blank" rel="noreferrer" className="font-extrabold text-[#e5bc55] underline-offset-4 hover:underline">
+                      اتفاقية استخدام مفكرة الوسيط
+                    </a>{' '}
+                    و{' '}
+                    <a href="/terms#privacy" target="_blank" rel="noreferrer" className="font-extrabold text-[#e5bc55] underline-offset-4 hover:underline">
+                      سياسة الخصوصية
+                    </a>
+                    .
+                  </span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input name="marketingConsent" type="checkbox" className="mt-1 size-4 accent-[#c9972f]" />
+                  <span>أرغب في تلقي العروض والتحديثات والرسائل التسويقية من مؤسسة وقت الترسية عبر وسائل التواصل المتاحة.</span>
+                </label>
+              </div>
             )}
             {(mode === 'confirm' || mode === 'reset') && <AuthInput name="code" label="رمز OTP المكون من 6 أرقام" inputMode="numeric" pattern="[0-9]{6}" required />}
             {message && <p className="rounded-xl border border-[#c9972f]/25 bg-[#c9972f]/10 px-3 py-2 text-sm leading-6 text-slate-200">{message}</p>}

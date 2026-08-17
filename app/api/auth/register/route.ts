@@ -15,6 +15,8 @@ const schema = z.object({
   phone: z.string().trim().min(7).max(32),
   falLicense: z.string().trim().max(80).optional().or(z.literal("")),
   referralCode: z.string().trim().max(40).optional().or(z.literal("")),
+  termsAccepted: z.literal(true),
+  marketingConsent: z.boolean().optional(),
 });
 
 function normalizePhone(phone: string) {
@@ -24,7 +26,7 @@ function normalizePhone(phone: string) {
 export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "أدخل بريداً صحيحاً وكلمة مرور لا تقل عن 8 أحرف." }, { status: 400 });
+    return NextResponse.json({ error: "أدخل بيانات التسجيل الصحيحة ووافق على اتفاقية الاستخدام وسياسة الخصوصية." }, { status: 400 });
   }
 
   let email: string;
