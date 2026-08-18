@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
+import { logAppEvent } from "@/lib/events";
 
 export const runtime = "nodejs";
 
@@ -24,6 +25,8 @@ export async function PATCH(_request: Request, context: { params: Promise<{ id: 
   if (!result.rows[0]) {
     return NextResponse.json({ error: "الرابط غير موجود أو ملغى مسبقاً." }, { status: 404 });
   }
+
+  await logAppEvent({ userId: user.id, type: "share_revoked", entityType: "share", entityId: id, metadata: { recordId: result.rows[0].record_id } });
 
   return NextResponse.json({ share: result.rows[0] });
 }

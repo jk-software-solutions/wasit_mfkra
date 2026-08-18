@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { assertOtpRecipientAllowed, InvalidProductionEmailError } from "@/lib/email-policy";
+import { logAppEvent } from "@/lib/events";
 import { hasSmtpConfig } from "@/lib/mailer";
 import { sendEmailConfirmationOtp } from "@/lib/otp";
 import { hashPassword } from "@/lib/passwords";
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
     emailConfirmed: Boolean(result.rows[0].email_confirmed_at),
   };
 
+  await logAppEvent({ userId: user.id, type: "user_registered", entityType: "user", entityId: user.id, metadata: { marketingConsent: parsed.data.marketingConsent === true } });
   await sendEmailConfirmationOtp({ userId: user.id, email: user.email, name: user.name });
   return NextResponse.json({ user: null, email: user.email, message: "تم إنشاء الحساب. أدخل رمز OTP المرسل إلى بريدك لتفعيل الحساب." });
 }

@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
+import { logAppEvent } from "@/lib/events";
 
 export const runtime = "nodejs";
 
@@ -28,6 +29,47 @@ function collectImageIds(record: Record<string, unknown>) {
   return images
     .map((image) => asRecord(image).id)
     .filter((id): id is string => typeof id === "string" && id.length > 0);
+}
+
+function recordsById(value: unknown) {
+  const state = asRecord(value);
+  const records = Array.isArray(state.records) ? state.records : [];
+  const map = new Map<string, Record<string, unknown>>();
+  for (const item of records) {
+    const record = asRecord(item);
+    const id = typeof record.id === "string" ? record.id : "";
+    if (id) map.set(id, record);
+  }
+  return map;
+}
+
+function recordKind(record: Record<string, unknown>) {
+  return record.kind === "request" ? "request" : "offer";
+}
+
+function summarizeWorkspaceEvents(previousState: unknown, nextState: unknown) {
+  const previous = recordsById(previousState);
+  const next = recordsById(nextState);
+  const events: { type: string; entityId: string; metadata: Record<string, unknown> }[] = [];
+
+  for (const [id, record] of next) {
+    const old = previous.get(id);
+    const kind = recordKind(record);
+    const deletedAt = typeof record.deletedAt === "string" ? record.deletedAt : "";
+    const oldDeletedAt = old && typeof old.deletedAt === "string" ? old.deletedAt : "";
+
+    if (!old) {
+      events.push({ type: kind === "request" ? "request_created" : "property_created", entityId: id, metadata: { kind, title: record.title ?? "" } });
+    } else if (!oldDeletedAt && deletedAt) {
+      events.push({ type: "record_deleted", entityId: id, metadata: { kind, title: record.title ?? "" } });
+    } else if (oldDeletedAt && !deletedAt) {
+      events.push({ type: "record_restored", entityId: id, metadata: { kind, title: record.title ?? "" } });
+    } else if (old.updatedAt !== record.updatedAt) {
+      events.push({ type: "record_updated", entityId: id, metadata: { kind, title: record.title ?? "" } });
+    }
+  }
+
+  return events;
 }
 
 function cleanupWorkspaceState(value: unknown, nowMs = Date.now()): WorkspaceCleanup {
@@ -105,12 +147,14 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "بيانات الحفظ غير صحيحة." }, { status: 400 });
   }
 
+  const db = getDb();
+  const previous = await db.query("select state from workspace_snapshots where user_id = $1 limit 1", [user.id]);
   const cleanup = cleanupWorkspaceState(payload.state);
   if (cleanup.changed) {
     await finalizeRemovedRecords(user.id, cleanup);
   }
 
-  await getDb().query(
+  await db.query(
     `
       insert into workspace_snapshots (user_id, state, version)
       values ($1, $2, $3)
@@ -119,6 +163,12 @@ export async function PUT(request: Request) {
     `,
     [user.id, cleanup.state, payload.version ?? 1],
   );
+
+  const events = summarizeWorkspaceEvents(previous.rows[0]?.state, cleanup.state);
+  if (cleanup.removedRecordIds.length) {
+    events.push(...cleanup.removedRecordIds.map((id) => ({ type: "record_purged", entityId: id, metadata: {} })));
+  }
+  await Promise.allSettled(events.map((event) => logAppEvent({ userId: user.id, type: event.type, entityType: "record", entityId: event.entityId, metadata: event.metadata })));
 
   return NextResponse.json({ ok: true });
 }

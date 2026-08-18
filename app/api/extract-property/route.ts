@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
+import { logAppEvent } from "@/lib/events";
 import { normalizePropertyData } from "@/lib/normalize-property-data";
 import { propertyJsonSchema } from "@/lib/property-schema";
 import { getServerAiKey } from "@/lib/server-ai-keys";
@@ -130,7 +131,7 @@ async function extractWithGemini(client: GoogleGenAI, text: string) {
 }
 
 export async function POST(request: Request) {
-  const { response: authFailure } = await requireAuthenticatedRequest();
+  const { user, response: authFailure } = await requireAuthenticatedRequest();
   if (authFailure) {
     return authFailure;
   }
@@ -163,8 +164,10 @@ export async function POST(request: Request) {
 
     const json = JSON.parse(responseText) as unknown;
     const normalized = normalizePropertyData(json);
+    await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: process.env.GEMINI_MODEL || "gemini-3.6-flash" } });
     return NextResponse.json(normalized);
   } catch (error) {
+    await logAppEvent({ userId: user?.id, type: "ai_extract_failed", entityType: "ai" });
     if (error instanceof SyntaxError) {
       return errorResponse("رجع Gemini نتيجة ليست بصيغة JSON صحيحة.", 502);
     }

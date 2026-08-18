@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createToken, hashToken, publicAppUrl, requireAuthenticatedRequest } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
+import { logAppEvent } from "@/lib/events";
 import { buildPublicShareSnapshot } from "@/lib/share-snapshots";
 
 export const runtime = "nodejs";
@@ -86,6 +87,14 @@ export async function POST(request: Request) {
     [user.id, parsed.data.record.id, hashToken(token), parsed.data.record.title, snapshot, expiresAt],
   );
 
+  await logAppEvent({
+    userId: user.id,
+    type: "share_created",
+    entityType: "share",
+    entityId: String(result.rows[0].id),
+    metadata: { recordId: parsed.data.record.id, recordKind: parsed.data.record.kind },
+  });
+
   return NextResponse.json({
     share: result.rows[0],
     url: `${publicAppUrl(request)}/s/${token}`,
@@ -112,6 +121,10 @@ export async function DELETE(request: Request) {
     `,
     [user.id, recordId],
   );
+
+  if ((result.rowCount ?? 0) > 0) {
+    await logAppEvent({ userId: user.id, type: "share_revoked", entityType: "record", entityId: recordId, metadata: { revoked: result.rowCount ?? 0 } });
+  }
 
   return NextResponse.json({ revoked: result.rowCount ?? 0 });
 }

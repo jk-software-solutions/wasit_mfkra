@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSession, requireEmailConfirmation } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
+import { logAppEvent } from "@/lib/events";
 import { verifyPassword } from "@/lib/passwords";
 
 export const runtime = "nodejs";
@@ -45,6 +46,7 @@ export async function POST(request: Request) {
   }
 
   await createSession(String(row.id));
+  await logAppEvent({ userId: String(row.id), type: "user_login", entityType: "user", entityId: String(row.id) });
   return NextResponse.json({
     user: {
       id: String(row.id),

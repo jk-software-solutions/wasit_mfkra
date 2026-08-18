@@ -1,6 +1,7 @@
 import Groq from "groq-sdk";
 import { NextResponse } from "next/server";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
+import { logAppEvent } from "@/lib/events";
 import { getServerAiKey } from "@/lib/server-ai-keys";
 
 export const runtime = "nodejs";
@@ -35,7 +36,7 @@ function isSupportedAudio(file: File) {
 }
 
 export async function POST(request: Request) {
-  const { response: authFailure } = await requireAuthenticatedRequest();
+  const { user, response: authFailure } = await requireAuthenticatedRequest();
   if (authFailure) {
     return authFailure;
   }
@@ -82,11 +83,14 @@ export async function POST(request: Request) {
 
     const text = transcription.text?.trim();
     if (!text) {
+      await logAppEvent({ userId: user?.id, type: "ai_transcribe_failed", entityType: "ai" });
       return errorResponse("لم يتم العثور على نص واضح في التسجيل.", 422);
     }
 
+    await logAppEvent({ userId: user?.id, type: "ai_transcribe_success", entityType: "ai", metadata: { model: "whisper-large-v3-turbo" } });
     return NextResponse.json({ text });
   } catch {
+    await logAppEvent({ userId: user?.id, type: "ai_transcribe_failed", entityType: "ai" });
     return errorResponse("فشل تحويل الصوت إلى نص. تحقق من المفتاح أو جودة التسجيل.", 502);
   }
 }

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Image from "next/image";
 import { hashToken } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
+import { logAppEvent } from "@/lib/events";
 import { type PublicShareSnapshot } from "@/lib/share-snapshots";
 
 type SharePageProps = {
@@ -37,7 +38,7 @@ export default async function SharePage({ params }: SharePageProps) {
   const { token } = await params;
   const result = await getDb().query(
     `
-      select s.title, s.snapshot, s.expires_at, s.created_at
+      select s.id, s.user_id, s.record_id, s.title, s.snapshot, s.expires_at, s.created_at
       from share_snapshots s
       join workspace_snapshots w on w.user_id = s.user_id
       where s.token_hash = $1
@@ -61,6 +62,7 @@ export default async function SharePage({ params }: SharePageProps) {
   }
 
   const snapshot = row.snapshot as PublicShareSnapshot;
+  await logAppEvent({ userId: String(row.user_id), type: "share_view", entityType: "share", entityId: String(row.id), metadata: { recordId: row.record_id } });
   const amount = formatMoney(snapshot.price ?? snapshot.budget);
   const hasLocation = Number.isFinite(snapshot.lat) && Number.isFinite(snapshot.lng);
 

@@ -26,6 +26,16 @@ export function Layout() {
   const overdueCount = listings.filter(isOverdue).length;
   const unreadCount = notifications.filter((item) => !item.read).length;
   const isMapPage = location.pathname === '/map';
+  const isAdminPage = location.pathname === '/admin';
+
+  if (isAdminPage) {
+    return (
+      <div className="min-h-screen bg-slate-100 text-slate-900">
+        <Outlet />
+        <Toaster position="top-center" richColors theme="light" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
