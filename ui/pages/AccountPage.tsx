@@ -7,6 +7,8 @@ import {
   Check,
   ClipboardCopy,
   Copy,
+  Download,
+  Eye,
   Gift,
   Link2,
   LogOut,
@@ -15,6 +17,7 @@ import {
   Save,
   Send,
   Share2,
+  SunMoon,
   Trash2,
   UserCircle,
   XCircle,
@@ -94,6 +97,39 @@ export function AccountPage() {
       )
     : '';
   const textWithLink = publicUrl ? `${currentShareText}\n\nرابط التفاصيل\n${publicUrl}` : currentShareText;
+  const referralUrl = typeof window === 'undefined' ? '' : `${window.location.origin}/?ref=${encodeURIComponent(profile.referralCode)}`;
+  const referralMessage = `أدعوك لتجربة منصة مفكرة الوسيط العقاري لإدارة العروض والطلبات والمتابعات العقارية.\n\nرابط التسجيل:\n${referralUrl}\n\nكود الدعوة: ${profile.referralCode}`;
+
+  const exportListings = () => {
+    const headers = ['النوع', 'العنوان', 'المدينة', 'الحي', 'نوع العقار', 'السعر/الميزانية', 'السوم', 'المساحة', 'الحالة', 'تاريخ الإضافة', 'الملاحظات'];
+    const rows = listings.map((listing) => [
+      listing.kind === 'offer' ? 'عرض' : 'طلب',
+      listing.title,
+      listing.city,
+      listing.district,
+      listing.propertyType,
+      listing.priceAsk ?? '',
+      listing.priceBid ?? '',
+      listing.fields.area ?? '',
+      listing.status,
+      listing.createdAt,
+      listing.notes ?? '',
+    ]);
+    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = `\uFEFF${[headers, ...rows].map((row) => row.map(escape).join(',')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `wasit-listings-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const setTheme = (theme: 'dark' | 'light') => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('wasit-theme', theme);
+    toast.success(theme === 'light' ? 'تم تفعيل النمط النهاري' : 'تم تفعيل النمط الليلي');
+  };
 
   const loadLinks = () => {
     setLinksBusy(true);
@@ -267,6 +303,7 @@ export function AccountPage() {
           {!linksBusy && links.length ? links.slice(0, 8).map((link) => (
             <div key={link.id} className="rounded-xl border border-border bg-secondary/40 p-3.5 flex flex-wrap items-center gap-3">
               <div className="flex-1 min-w-48"><p className="font-bold text-white">{link.title}</p><p className="text-xs text-muted-foreground mt-1">{link.revoked_at ? 'ملغى' : link.expires_at ? `ينتهي ${fmtDateTime(link.expires_at)}` : 'بدون انتهاء'}</p></div>
+              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-[#0a1730] px-2.5 py-1 text-[11px] font-extrabold text-slate-300 nums-latin"><Eye className="size-3.5 text-[#e5bc55]" />{link.views ?? 0}</span>
               {!link.revoked_at && <button onClick={async () => { await revokePublicShare(link.id); setLinks((current) => current.map((item) => item.id === link.id ? { ...item, revoked_at: new Date().toISOString() } : item)); }} className="text-xs font-extrabold text-red-300">إلغاء الرابط</button>}
             </div>
           )) : <Empty text="لم يتم إنشاء روابط عامة بعد." />}
@@ -320,6 +357,10 @@ export function AccountPage() {
               <div className="rounded-xl bg-[#0a1730]/70 border border-[#c9972f]/20 px-4 py-3 text-center">
                 <p className="text-[10px] text-muted-foreground font-semibold flex items-center gap-1"><Gift className="w-3.5 h-3.5 text-[#e5bc55]" />كود الإحالة</p>
                 <p className="font-extrabold text-[#e5bc55] nums-latin mt-1">{profile.referralCode}</p>
+                <a href={waLink(undefined, referralMessage)} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[10px] font-extrabold text-white">
+                  <MessageCircle className="size-3.5" />
+                  مشاركة واتساب
+                </a>
               </div>
             </div>
             <div className="grid sm:grid-cols-3 gap-2.5 mt-4">
@@ -338,6 +379,9 @@ export function AccountPage() {
             </div>
             <div className="flex flex-wrap gap-2 mt-4">
               <button onClick={saveProfile} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl gold-gradient text-[#0f1f3d]"><Save className="w-4 h-4" />حفظ البيانات</button>
+              <button onClick={exportListings} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl border border-[#c9972f]/35 text-[#e5bc55]"><Download className="w-4 h-4" />تصدير Excel</button>
+              <button onClick={() => setTheme('light')} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl border border-border text-slate-200"><SunMoon className="w-4 h-4" />نهاري</button>
+              <button onClick={() => setTheme('dark')} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl border border-border text-slate-200"><SunMoon className="w-4 h-4" />ليلي</button>
               <button onClick={() => void signOut()} className="flex items-center gap-1.5 text-sm font-extrabold px-4 py-2.5 rounded-xl border border-border text-slate-200"><LogOut className="w-4 h-4" />تسجيل الخروج</button>
             </div>
           </section>

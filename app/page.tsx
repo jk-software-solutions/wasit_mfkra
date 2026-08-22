@@ -31,11 +31,17 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
+  const [initialReferralCode, setInitialReferralCode] = useState('');
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
+        const ref = new URLSearchParams(window.location.search).get('ref')?.trim() ?? '';
+        if (ref) {
+          setInitialReferralCode(ref);
+          setMode('register');
+        }
         const sessionResponse = await fetch('/api/auth/session', { cache: 'no-store' });
         const session = await readBody(sessionResponse);
         if (!session.user || cancelled) return;
@@ -81,7 +87,7 @@ export default function Home() {
           name: String(form.get('name') || ''),
           phone: String(form.get('phone') || ''),
           falLicense: String(form.get('falLicense') || ''),
-          referralCode: String(form.get('referralCode') || ''),
+          referralCode: String(form.get('referralCode') || initialReferralCode || ''),
           termsAccepted: form.get('termsAccepted') === 'on',
           marketingConsent: form.get('marketingConsent') === 'on',
         };
@@ -175,7 +181,7 @@ export default function Home() {
             )}
             {mode === 'register' && <AuthInput name="phone" label="رقم الجوال" type="tel" autoComplete="tel" required />}
             {mode === 'register' && <AuthInput name="falLicense" label="رخصة فال (اختياري)" />}
-            {mode === 'register' && <AuthInput name="referralCode" label="كود الإحالة (اختياري)" />}
+            {mode === 'register' && <AuthInput name="referralCode" label="كود الإحالة (اختياري)" defaultValue={initialReferralCode} />}
             {mode === 'login' && <AuthInput name="identifier" label="البريد أو الجوال" autoComplete="username" required />}
             {(mode === 'login' || mode === 'register' || mode === 'reset') && (
               <AuthInput name="password" label={mode === 'reset' ? 'كلمة المرور الجديدة' : 'كلمة المرور'} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={8} required />

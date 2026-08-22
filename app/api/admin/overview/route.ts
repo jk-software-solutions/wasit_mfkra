@@ -10,10 +10,16 @@ const periodIntervals: Record<string, string> = {
   '30d': '30 days',
 };
 
+function percentChange(current: number, previous: number) {
+  if (!previous && !current) return 0;
+  if (!previous) return 100;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
 export async function GET(request: Request) {
   const { user, response } = await requireAuthenticatedRequest();
   if (response || !user) return response;
-  if (user.role !== 'admin') return NextResponse.json({ error: 'غير مصرح.' }, { status: 403 });
+  if (user.role !== 'admin' && user.role !== 'support') return NextResponse.json({ error: 'غير مصرح.' }, { status: 403 });
 
   const period = new URL(request.url).searchParams.get('period') ?? '7d';
   const interval = periodIntervals[period] ?? periodIntervals['7d'];
@@ -21,6 +27,7 @@ export async function GET(request: Request) {
 
   const [
     stats,
+    previousStats,
     daily,
     users,
     records,
@@ -76,6 +83,40 @@ export async function GET(request: Request) {
     ),
     db.query(
       `
+        with bounds as (
+          select now() - ($1::interval * 2) as start_at,
+                 now() - $1::interval as end_at,
+                 date_trunc('day', now()) - interval '1 day' as yesterday_start
+        ),
+        records as (
+          select w.user_id, record.value as record
+          from workspace_snapshots w
+          cross join lateral jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value)
+        )
+        select
+          (select count(distinct actor_user_id)::int from app_event_logs, bounds where actor_user_id is not null and created_at >= bounds.yesterday_start and created_at < bounds.yesterday_start + interval '1 day') as active_today,
+          (select count(distinct actor_user_id)::int from app_event_logs where actor_user_id is not null and created_at >= now() - interval '14 days' and created_at < now() - interval '7 days') as active_7d,
+          (select count(distinct actor_user_id)::int from app_event_logs where actor_user_id is not null and created_at >= now() - interval '60 days' and created_at < now() - interval '30 days') as active_30d,
+          (select count(*)::int from app_users, bounds where created_at >= bounds.start_at and created_at < bounds.end_at) as new_users,
+          (select count(*)::int from records, bounds where record->>'kind' = 'offer' and nullif(record->>'createdAt', '')::timestamptz >= bounds.start_at and nullif(record->>'createdAt', '')::timestamptz < bounds.end_at) as properties_added,
+          (select count(*)::int from records, bounds where record->>'kind' = 'request' and nullif(record->>'createdAt', '')::timestamptz >= bounds.start_at and nullif(record->>'createdAt', '')::timestamptz < bounds.end_at) as requests_added,
+          (select count(distinct recent.actor_user_id)::int
+            from app_event_logs recent, bounds
+            where recent.actor_user_id is not null
+              and recent.created_at >= bounds.start_at and recent.created_at < bounds.end_at
+              and exists (
+                select 1 from app_event_logs old
+                where old.actor_user_id = recent.actor_user_id and old.created_at < bounds.start_at
+              )
+          ) as returning_users,
+          (select count(*)::int from share_snapshots, bounds where created_at >= bounds.start_at and created_at < bounds.end_at) as shares_created,
+          (select count(*)::int from app_event_logs, bounds where event_type like 'ai_%' and created_at >= bounds.start_at and created_at < bounds.end_at) as ai_operations,
+          (select count(*)::int from app_event_logs, bounds where event_type like '%failed%' and created_at >= bounds.start_at and created_at < bounds.end_at) as system_errors
+      `,
+      [interval],
+    ),
+    db.query(
+      `
         with days as (
           select generate_series(date_trunc('day', now()) - interval '29 days', date_trunc('day', now()), interval '1 day') as day
         ),
@@ -114,7 +155,7 @@ export async function GET(request: Request) {
           from app_event_logs
           group by actor_user_id
         )
-        select u.id, u.email, u.name, u.phone, u.role, u.is_active, u.referral_code, u.created_at, u.email_confirmed_at,
+        select u.id, u.email, u.name, u.phone, u.role, u.is_active, u.referral_code, u.admin_permissions, u.created_at, u.email_confirmed_at,
           last_activity.last_activity_at,
           coalesce(record_counts.record_count, 0)::int as record_count,
           coalesce(record_counts.offer_count, 0)::int as offer_count,
@@ -163,7 +204,7 @@ export async function GET(request: Request) {
     ),
     db.query(
       `
-        select s.id, s.record_id, s.title, s.expires_at, s.revoked_at, s.created_at,
+        select s.id, s.user_id as owner_user_id, s.record_id, s.title, s.expires_at, s.revoked_at, s.created_at,
           u.name as owner_name, u.email as owner_email,
           coalesce(v.views, 0)::int as views
         from share_snapshots s
@@ -198,7 +239,7 @@ export async function GET(request: Request) {
     ),
     db.query(
       `
-        select l.id, l.action, l.details, l.created_at, a.name as admin_name, t.name as target_name
+        select l.id, l.action, l.details, l.created_at, l.admin_user_id, l.target_user_id, a.name as admin_name, t.name as target_name
         from admin_audit_logs l
         left join app_users a on a.id = l.admin_user_id
         left join app_users t on t.id = l.target_user_id
@@ -300,10 +341,16 @@ export async function GET(request: Request) {
     ),
   ]);
 
+  const currentStats = stats.rows[0] ?? {};
+  const previous = previousStats.rows[0] ?? {};
+  const trendKeys = ['active_today', 'active_7d', 'new_users', 'properties_added', 'requests_added', 'returning_users', 'shares_created', 'ai_operations', 'system_errors'];
+  const trends = Object.fromEntries(trendKeys.map((key) => [key, percentChange(Number(currentStats[key] ?? 0), Number(previous[key] ?? 0))]));
+
   return NextResponse.json({
     period,
     generatedAt: new Date().toISOString(),
-    stats: stats.rows[0],
+    stats: currentStats,
+    trends,
     daily: daily.rows,
     users: users.rows,
     records: records.rows,

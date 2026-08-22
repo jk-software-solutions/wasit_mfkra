@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router';
 import { AppProvider, useApp } from '@/ui/context/AppContext';
 import { Layout } from '@/ui/components/Layout';
+import { PwaInstallPrompt } from '@/ui/components/PwaInstallPrompt';
 import { Dashboard } from '@/ui/pages/Dashboard';
 import { ListingsPage } from '@/ui/pages/ListingsPage';
 import { MapPage } from '@/ui/pages/MapPage';
@@ -49,6 +50,7 @@ function AppInner() {
         </Route>
       </Routes>
       <ListingDetails />
+      <PwaInstallPrompt />
     </>
   );
 }

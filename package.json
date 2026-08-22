@@ -7,6 +7,7 @@
     "build": "next build --webpack",
     "start": "node scripts/migrate.mjs && next start",
     "migrate": "node scripts/migrate.mjs",
+    "backup": "node scripts/backup-database.mjs",
     "map:smoke": "node scripts/map-smoke.mjs",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit --incremental false",

@@ -31,7 +31,7 @@ Field placement:
 - For commercial/office building ads, put "مساحة الأرض" in area, "المسطحات البنائية" in builtUpArea, "عدد الأدوار" in floors, "أدوار بدروم" in basementFloors, parking count per basement in parkingPerBasement, total parking capacity in parkingTotal, "عرض استئجار" in rentalOfferAmount, "غير مؤجر حالياً" or similar in occupancyStatus, finishing/readiness wording in finishing, hotel/headquarters conversion wording in conversionPotential, and disposition/real-estate transaction tax wording in transferTaxNote.
 - Put all directions in facades. Put exact age in propertyAge and request ceilings such as "لا يتجاوز عمره 10 سنوات" in maximumPropertyAge.
 - Distinguish FAL license from real-estate advertisement/advertiser number. Use falLicenseNumber only when FAL is explicit; use advertisementNumber for "رقم الإعلان", "رقم المعلن", or an explicitly identified ad license. If the text merely says "رقم الترخيص" and context is ambiguous, use licenseNumber and flag it in missingFields.
-- Preserve meaningful facts without dedicated fields, such as income, financing, occupancy, furnishing, contract duration, building details, and payment terms, in description or technicalRequirements.
+- Preserve every meaningful fact without a dedicated field in description. This includes income, financing, occupancy, furnishing, contract duration, building details, payment terms, nearby services, electricity/water availability, "قدامي اثنين", and broker comments. Do not leave description empty when the message contains any extra notes.
 - Set category only when residential/commercial/industrial/agricultural is explicit or linguistically inseparable from the type (for example "أرض سكنية").
 
 Safety:

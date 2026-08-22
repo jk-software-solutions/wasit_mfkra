@@ -49,10 +49,17 @@ export async function GET() {
 
   const result = await getDb().query(
     `
-      select id, record_id, title, expires_at, revoked_at, created_at
-      from share_snapshots
-      where user_id = $1
-      order by created_at desc
+      select s.id, s.record_id, s.title, s.expires_at, s.revoked_at, s.created_at,
+        coalesce(v.views, 0)::int as views
+      from share_snapshots s
+      left join (
+        select entity_id, count(*)::int as views
+        from app_event_logs
+        where event_type = 'share_view'
+        group by entity_id
+      ) v on v.entity_id = s.id::text
+      where s.user_id = $1
+      order by s.created_at desc
       limit 50
     `,
     [user.id],

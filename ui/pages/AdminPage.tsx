@@ -17,6 +17,7 @@ import {
   Link2,
   LockKeyhole,
   MessageSquareText,
+  Plus,
   RefreshCw,
   Search,
   Settings2,
@@ -34,6 +35,7 @@ import { fmtDateTime } from '@/ui/lib/format';
 import { cn } from '@/ui/lib/utils';
 
 type Period = 'today' | '7d' | '30d';
+type AdminRole = 'admin' | 'support' | 'broker';
 type AdminTab =
   | 'dashboard'
   | 'users'
@@ -59,9 +61,10 @@ interface AdminUser {
   email: string;
   name: string;
   phone: string;
-  role: 'admin' | 'broker';
+  role: AdminRole;
   is_active: boolean;
   referral_code: string;
+  admin_permissions: Record<string, boolean>;
   created_at: string;
   email_confirmed_at: string | null;
   last_activity_at: string | null;
@@ -97,6 +100,7 @@ interface TrashRecord {
 
 interface ShareRow {
   id: string;
+  owner_user_id: string;
   record_id: string;
   title: string | null;
   expires_at: string | null;
@@ -114,6 +118,8 @@ interface BackupRun {
   status: string;
   started_at: string;
   finished_at: string | null;
+  artifact_path: string | null;
+  size_bytes: number | null;
   details: Record<string, unknown>;
 }
 
@@ -131,6 +137,8 @@ interface AuditLog {
   action: string;
   details: Record<string, unknown>;
   created_at: string;
+  admin_user_id: string | null;
+  target_user_id: string | null;
   admin_name: string | null;
   target_name: string | null;
 }
@@ -152,6 +160,7 @@ interface Overview {
   period: Period;
   generatedAt: string;
   stats: Record<string, number>;
+  trends: Record<string, number>;
   daily: DailyRow[];
   users: AdminUser[];
   records: AdminRecord[];
@@ -168,6 +177,18 @@ interface Overview {
   backup: { status: string; label: string; message: string; runs: BackupRun[] };
   satisfaction: { responses: number; average: number | null };
   suggestions: Array<{ id: string; title: string; status: string; created_at: string }>;
+}
+
+interface AdminTools {
+  email: string;
+  role: 'admin' | 'support';
+  permissions: Record<string, boolean>;
+  busy: boolean;
+  setEmail: (value: string) => void;
+  setRole: (value: 'admin' | 'support') => void;
+  setPermissions: (value: Record<string, boolean>) => void;
+  submit: () => Promise<void>;
+  open: (tab: AdminTab, query: string) => void;
 }
 
 const navigation: Array<{ section: string; items: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> }> = [
@@ -253,6 +274,10 @@ export function AdminPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [busyId, setBusyId] = useState('');
   const [query, setQuery] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminRole, setAdminRole] = useState<'admin' | 'support'>('support');
+  const [adminPermissions, setAdminPermissions] = useState<Record<string, boolean>>({ users: true, records: true, shares: true, analytics: true });
+  const [adminBusy, setAdminBusy] = useState(false);
 
   useEffect(() => {
     if (profile.role !== 'admin') return;
@@ -263,7 +288,7 @@ export function AdminPage() {
     return () => { cancelled = true; };
   }, [period, profile.role]);
 
-  const updateUser = async (id: string, patch: { isActive?: boolean; role?: 'admin' | 'broker' }) => {
+  const updateUser = async (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => {
     setBusyId(id);
     try {
       const response = await fetch(`/api/admin/users/${id}`, {
@@ -282,7 +307,27 @@ export function AdminPage() {
     }
   };
 
-  if (profile.role !== 'admin') {
+  const addAdmin = async () => {
+    setAdminBusy(true);
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: adminEmail, role: adminRole, permissions: adminPermissions }),
+      });
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new Error(body?.error || 'تعذر إضافة المشرف.');
+      setAdminEmail('');
+      setData(await fetchOverview(period));
+      toast.success('تم تحديث صلاحية المشرف');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر إضافة المشرف.');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  if (profile.role !== 'admin' && profile.role !== 'support') {
     return <div className="grid min-h-screen place-items-center bg-slate-100 p-8 text-center text-rose-700">هذه الصفحة مخصصة لإدارة المنصة.</div>;
   }
 
@@ -324,30 +369,30 @@ export function AdminPage() {
         </header>
 
         <div className="px-4 py-6 md:px-8">
-          {!data ? <LoadingState /> : renderPage(tab, data, query, setQuery, busyId, updateUser)}
+          {!data ? <LoadingState /> : renderPage(tab, data, query, setQuery, busyId, updateUser, { email: adminEmail, role: adminRole, permissions: adminPermissions, busy: adminBusy, setEmail: setAdminEmail, setRole: setAdminRole, setPermissions: setAdminPermissions, submit: addAdmin, open: (nextTab, nextQuery) => { setTab(nextTab); setQuery(nextQuery); } })}
         </div>
       </main>
     </div>
   );
 }
 
-function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (value: string) => void, busyId: string, updateUser: (id: string, patch: { isActive?: boolean; role?: 'admin' | 'broker' }) => Promise<void>) {
+function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (value: string) => void, busyId: string, updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => Promise<void>, adminTools: AdminTools) {
   if (tab === 'dashboard') return <Dashboard data={data} />;
   if (tab === 'users') return <UsersPage data={data} query={query} setQuery={setQuery} busyId={busyId} updateUser={updateUser} />;
-  if (tab === 'properties') return <RecordsPage records={data.records} />;
+  if (tab === 'properties') return <RecordsPage records={data.records} query={query} setQuery={setQuery} onOpenUser={(userId) => adminTools.open('users', userId)} />;
   if (tab === 'activity') return <ActivityPage users={data.users} />;
   if (tab === 'trash') return <TrashPage rows={data.trash} />;
-  if (tab === 'shares') return <SharesPage rows={data.shares} now={data.generatedAt} />;
+  if (tab === 'shares') return <SharesPage rows={data.shares} now={data.generatedAt} onOpenUser={(userId) => adminTools.open('users', userId)} onOpenRecord={(recordId) => adminTools.open('properties', recordId)} />;
   if (tab === 'ai') return <UsagePage title="استخدام الذكاء الاصطناعي" icon={<Bot className="size-5" />} rows={data.aiUsage} empty="لم يتم تسجيل عمليات AI بعد." />;
   if (tab === 'errors') return <ErrorsPage rows={data.errors} />;
   if (tab === 'backups') return <BackupsPage backup={data.backup} />;
-  if (tab === 'roles') return <RolesPage users={data.users} />;
-  if (tab === 'audit') return <AuditPage logs={data.logs} />;
+  if (tab === 'roles') return <RolesPage users={data.users} updateUser={updateUser} tools={adminTools} />;
+  if (tab === 'audit') return <AuditPage logs={data.logs} onOpenUser={(userId) => adminTools.open('users', userId)} />;
   if (tab === 'funnel') return <FunnelPage funnel={data.funnel} />;
   if (tab === 'retention') return <RetentionPage retention={data.retention} />;
   if (tab === 'satisfaction') return <SatisfactionPage satisfaction={data.satisfaction} />;
   if (tab === 'suggestions') return <SuggestionsPage suggestions={data.suggestions} />;
-  if (tab === 'share-stats') return <ShareStatsPage shares={data.shares} now={data.generatedAt} />;
+  if (tab === 'share-stats') return <ShareStatsPage shares={data.shares} now={data.generatedAt} onOpenUser={(userId) => adminTools.open('users', userId)} onOpenRecord={(recordId) => adminTools.open('properties', recordId)} />;
   if (tab === 'features') return <UsagePage title="استخدام الميزات" icon={<Settings2 className="size-5" />} rows={data.featureUsage} empty="سيبدأ ظهور استخدام الميزات بعد تفاعل الوسطاء مع المنصة." />;
   return <AdvancedPage />;
 }
@@ -358,7 +403,7 @@ function Dashboard({ data }: { data: Overview }) {
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {kpiCards.map((card) => {
           const Icon = card.icon;
-          return <div key={card.key} className={cn('rounded-3xl border bg-white p-5 shadow-sm', card.tone)}><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-black opacity-80">{card.label}</p><p className="mt-3 text-3xl font-black nums-latin">{data.stats[card.key] ?? 0}</p></div><span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-white/75"><Icon className="size-5" /></span></div></div>;
+          return <div key={card.key} className={cn('rounded-3xl border bg-white p-5 shadow-sm', card.tone)}><div className="flex items-start justify-between gap-3"><div><p className="text-sm font-black opacity-80">{card.label}</p><p className="mt-3 text-3xl font-black nums-latin">{data.stats[card.key] ?? 0}</p><TrendBadge value={data.trends[card.key] ?? 0} /></div><span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-white/75"><Icon className="size-5" /></span></div></div>;
         })}
       </section>
       <section className="grid gap-6 xl:grid-cols-[1.45fr_0.9fr]">
@@ -366,15 +411,50 @@ function Dashboard({ data }: { data: Overview }) {
         <Panel title="ملخص الحالة" icon={<Gauge className="size-5" />}><div className="grid gap-3 sm:grid-cols-2"><MiniStat label="كل المستخدمين" value={data.stats.total_users ?? 0} /><MiniStat label="المستخدمون المفعلون" value={data.stats.enabled_users ?? 0} /><MiniStat label="كل السجلات" value={data.stats.total_records ?? 0} /><MiniStat label="سجلات نشطة" value={data.stats.active_records ?? 0} /><MiniStat label="في المحذوفات" value={data.stats.deleted_records ?? 0} /><MiniStat label="روابط فعالة" value={data.stats.active_shares ?? 0} /></div></Panel>
       </section>
       <section className="grid gap-6 xl:grid-cols-2"><Breakdown title="أنواع العقارات" rows={data.propertyTypes} /><Breakdown title="المدن الأكثر استخداما" rows={data.cities} /></section>
+      <BroadcastPanel />
     </div>
   );
 }
 
-function UsersPage({ data, query, setQuery, busyId, updateUser }: { data: Overview; query: string; setQuery: (value: string) => void; busyId: string; updateUser: (id: string, patch: { isActive?: boolean; role?: 'admin' | 'broker' }) => Promise<void> }) {
+function BroadcastPanel() {
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const response = await fetch('/api/admin/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, body, level: 'info' }),
+      });
+      const result = (await response.json().catch(() => null)) as { sent?: number; error?: string } | null;
+      if (!response.ok) throw new Error(result?.error || 'تعذر إرسال الإشعار.');
+      setTitle('');
+      setBody('');
+      toast.success(`تم إرسال الإشعار إلى ${result?.sent ?? 0} وسيط`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر إرسال الإشعار.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="إشعار إداري للوسطاء" icon={<Bell className="size-5" />}>
+      <div className="grid gap-3 lg:grid-cols-[260px_1fr_auto]">
+        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="عنوان الإشعار" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
+        <input value={body} onChange={(event) => setBody(event.target.value)} placeholder="نص الإعلان أو التهنئة" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
+        <button disabled={busy || !title.trim() || !body.trim()} onClick={() => void send()} className="rounded-2xl bg-sky-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">إرسال</button>
+      </div>
+    </Panel>
+  );
+}
+
+function UsersPage({ data, query, setQuery, busyId, updateUser }: { data: Overview; query: string; setQuery: (value: string) => void; busyId: string; updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => Promise<void> }) {
   const users = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return data.users;
-    return data.users.filter((user) => [user.name, user.email, user.phone, user.referral_code].some((value) => String(value ?? '').toLowerCase().includes(q)));
+    return data.users.filter((user) => [user.id, user.name, user.email, user.phone, user.referral_code].some((value) => String(value ?? '').toLowerCase().includes(q)));
   }, [data.users, query]);
 
   return (
@@ -385,7 +465,7 @@ function UsersPage({ data, query, setQuery, busyId, updateUser }: { data: Overvi
             <Cell><b>{user.name}</b><span>{user.email}</span><span>{user.phone || 'بدون جوال'} · {user.referral_code}</span></Cell>
             <Cell>{user.last_activity_at ? fmtDateTime(user.last_activity_at) : 'لا يوجد'}<span>انضم: {fmtDateTime(user.created_at)}</span></Cell>
             <Cell><b className="nums-latin">{user.record_count}</b><span>عروض {user.offer_count} · طلبات {user.request_count}</span></Cell>
-            <td><select disabled={busyId === user.id} value={user.role} onChange={(event) => void updateUser(user.id, { role: event.target.value as 'admin' | 'broker' })} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"><option value="broker">وسيط</option><option value="admin">مشرف</option></select></td>
+            <td><select disabled={busyId === user.id} value={user.role} onChange={(event) => void updateUser(user.id, { role: event.target.value as AdminRole })} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"><option value="broker">وسيط</option><option value="support">دعم</option><option value="admin">مشرف</option></select></td>
             <td><StatusBadge label={user.is_active ? 'نشط' : 'معطل'} tone={user.is_active ? 'green' : 'red'} /></td>
             <td><button disabled={busyId === user.id} onClick={() => void updateUser(user.id, { isActive: !user.is_active })} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-black text-slate-700 hover:bg-slate-50">{user.is_active ? 'تعطيل' : 'تفعيل'}</button></td>
           </tr>
@@ -395,8 +475,10 @@ function UsersPage({ data, query, setQuery, busyId, updateUser }: { data: Overvi
   );
 }
 
-function RecordsPage({ records }: { records: AdminRecord[] }) {
-  return <Panel title="العروض والطلبات" icon={<Building2 className="size-5" />}><DataTable headers={['السجل', 'الوسيط', 'الموقع', 'النوع', 'الحالة', 'تاريخ الإضافة']}>{records.map((record) => <tr key={`${record.user_id}-${record.id}`}><Cell><b>{record.title || 'بدون عنوان'}</b><span>{record.id}</span></Cell><Cell>{record.owner_name || 'غير محدد'}<span>{record.owner_email || ''}</span></Cell><Cell>{record.city || 'غير محدد'}<span>{record.district || ''}</span></Cell><Cell>{record.property_type || 'غير محدد'}<span>{record.kind === 'request' ? 'طلب' : 'عرض'}</span></Cell><td><StatusBadge label={record.deleted_at ? 'محذوف' : record.status || 'نشط'} tone={record.deleted_at ? 'red' : 'green'} /></td><Cell>{record.created_at ? fmtDateTime(record.created_at) : 'غير محدد'}</Cell></tr>)}</DataTable></Panel>;
+function RecordsPage({ records, query, setQuery, onOpenUser }: { records: AdminRecord[]; query: string; setQuery: (value: string) => void; onOpenUser: (userId: string) => void }) {
+  const q = query.trim().toLowerCase();
+  const filtered = q ? records.filter((record) => [record.id, record.title, record.owner_name, record.owner_email, record.city, record.district, record.property_type].some((value) => String(value ?? '').toLowerCase().includes(q))) : records;
+  return <Panel title="العروض والطلبات" icon={<Building2 className="size-5" />} action={<SearchBox value={query} onChange={setQuery} placeholder="بحث بعنوان أو وسيط أو رقم سجل" />}><DataTable headers={['السجل', 'الوسيط', 'الموقع', 'النوع', 'الحالة', 'تاريخ الإضافة']}>{filtered.map((record) => <tr key={`${record.user_id}-${record.id}`}><Cell><button type="button" onClick={() => setQuery(record.id)} className="text-right font-black text-sky-700 hover:underline">{record.title || 'بدون عنوان'}</button><span>{record.id}</span></Cell><Cell><button type="button" onClick={() => onOpenUser(record.user_id)} className="font-black text-sky-700 hover:underline">{record.owner_name || 'غير محدد'}</button><span>{record.owner_email || ''}</span></Cell><Cell>{record.city || 'غير محدد'}<span>{record.district || ''}</span></Cell><Cell>{record.property_type || 'غير محدد'}<span>{record.kind === 'request' ? 'طلب' : 'عرض'}</span></Cell><td><StatusBadge label={record.deleted_at ? 'محذوف' : record.status || 'نشط'} tone={record.deleted_at ? 'red' : 'green'} /></td><Cell>{record.created_at ? fmtDateTime(record.created_at) : 'غير محدد'}</Cell></tr>)}</DataTable></Panel>;
 }
 
 function ActivityPage({ users }: { users: AdminUser[] }) {
@@ -408,9 +490,9 @@ function TrashPage({ rows }: { rows: TrashRecord[] }) {
   return <Panel title="سلة المحذوفات والاستعادة" icon={<ArchiveRestore className="size-5" />}><DataTable headers={['العقار/الطلب', 'الوسيط', 'تاريخ الحذف', 'الأيام المتبقية', 'الحالة']}>{rows.map((row) => <tr key={row.id}><Cell><b>{row.title || 'بدون عنوان'}</b><span>{row.kind === 'request' ? 'طلب' : 'عرض'}</span></Cell><Cell>{row.owner_name || 'غير محدد'}<span>{row.owner_email || ''}</span></Cell><Cell>{row.deleted_at ? fmtDateTime(row.deleted_at) : 'غير محدد'}</Cell><td className="nums-latin font-black">{row.days_remaining}</td><td><StatusBadge label="تعطيل الرابط مع الحذف/الأرشفة" tone="amber" /></td></tr>)}</DataTable></Panel>;
 }
 
-function SharesPage({ rows, now }: { rows: ShareRow[]; now: string }) {
+function SharesPage({ rows, now, onOpenUser, onOpenRecord }: { rows: ShareRow[]; now: string; onOpenUser: (userId: string) => void; onOpenRecord: (recordId: string) => void }) {
   const nowMs = Date.parse(now);
-  return <Panel title="الروابط السريعة" icon={<Link2 className="size-5" />}><DataTable headers={['الرابط', 'الوسيط', 'المشاهدات', 'تاريخ الإنشاء', 'الحالة']}>{rows.map((row) => { const expired = row.expires_at ? Date.parse(row.expires_at) < nowMs : false; return <tr key={row.id}><Cell><b>{row.title || 'رابط سريع'}</b><span>{row.record_id}</span></Cell><Cell>{row.owner_name || 'غير محدد'}<span>{row.owner_email || ''}</span></Cell><td className="nums-latin font-black">{row.views}</td><Cell>{fmtDateTime(row.created_at)}<span>{row.expires_at ? `ينتهي: ${fmtDateTime(row.expires_at)}` : 'بدون انتهاء'}</span></Cell><td><StatusBadge label={row.revoked_at ? 'ملغى' : expired ? 'منتهي' : 'فعال'} tone={row.revoked_at || expired ? 'red' : 'green'} /></td></tr>; })}</DataTable></Panel>;
+  return <Panel title="الروابط السريعة" icon={<Link2 className="size-5" />}><DataTable headers={['الرابط', 'الوسيط', 'المشاهدات', 'تاريخ الإنشاء', 'الحالة']}>{rows.map((row) => { const expired = row.expires_at ? Date.parse(row.expires_at) < nowMs : false; return <tr key={row.id}><Cell><button type="button" onClick={() => onOpenRecord(row.record_id)} className="text-right font-black text-sky-700 hover:underline">{row.title || 'رابط سريع'}</button><span>{row.record_id}</span></Cell><Cell><button type="button" onClick={() => onOpenUser(row.owner_user_id)} className="font-black text-sky-700 hover:underline">{row.owner_name || 'غير محدد'}</button><span>{row.owner_email || ''}</span></Cell><td className="nums-latin font-black">{row.views}</td><Cell>{fmtDateTime(row.created_at)}<span>{row.expires_at ? `ينتهي: ${fmtDateTime(row.expires_at)}` : 'بدون انتهاء'}</span></Cell><td><StatusBadge label={row.revoked_at ? 'ملغى' : expired ? 'منتهي' : 'فعال'} tone={row.revoked_at || expired ? 'red' : 'green'} /></td></tr>; })}</DataTable></Panel>;
 }
 
 function ErrorsPage({ rows }: { rows: EventRow[] }) {
@@ -418,17 +500,38 @@ function ErrorsPage({ rows }: { rows: EventRow[] }) {
 }
 
 function BackupsPage({ backup }: { backup: Overview['backup'] }) {
-  return <div className="grid gap-6 xl:grid-cols-2"><Panel title="حالة النسخ الاحتياطية" icon={<DatabaseBackup className="size-5" />}><div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-900"><p className="text-lg font-black">{backup.label}</p><p className="mt-2 text-sm leading-7">{backup.message}</p></div>{backup.runs.length ? <div className="mt-4 space-y-2">{backup.runs.map((run) => <div key={run.id} className="rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600"><b className="text-slate-950">{run.status}</b> · {run.provider || 'مزود غير محدد'} · {run.storage_region || 'منطقة غير محددة'}<span className="block text-xs text-slate-400">{fmtDateTime(run.started_at)}</span></div>)}</div> : <EmptyText text="لا توجد سجلات نسخ احتياطي مسجلة في قاعدة البيانات بعد." />}</Panel><Panel title="ما يجب توثيقه قبل التجربة" icon={<LockKeyhole className="size-5" />}><ul className="space-y-3 text-sm font-bold text-slate-600"><li>تحديد مزود النسخ الاحتياطي ومكان التخزين.</li><li>تسجيل آخر نسخة ناجحة داخل النظام.</li><li>توضيح مدة الاحتفاظ وآلية الاستعادة.</li></ul></Panel></div>;
+  return <div className="grid gap-6 xl:grid-cols-2"><Panel title="حالة النسخ الاحتياطية" icon={<DatabaseBackup className="size-5" />}><div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-900"><p className="text-lg font-black">{backup.label}</p><p className="mt-2 text-sm leading-7">{backup.message}</p></div>{backup.runs.length ? <div className="mt-4 space-y-2">{backup.runs.map((run) => <div key={run.id} className="rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600"><b className={run.status === 'success' ? 'text-emerald-700' : run.status === 'failed' ? 'text-rose-700' : 'text-slate-950'}>{run.status}</b> · {run.provider || 'مزود غير محدد'} · {run.storage_region || 'منطقة غير محددة'}<span className="block text-xs text-slate-400">{fmtDateTime(run.started_at)}{run.finished_at ? ` · انتهت ${fmtDateTime(run.finished_at)}` : ''}</span>{run.artifact_path && <span className="block truncate text-xs text-slate-500">{run.artifact_path}</span>}{run.size_bytes ? <span className="block text-xs text-slate-500 nums-latin">{Math.round(run.size_bytes / 1024 / 1024)} MB</span> : null}</div>)}</div> : <EmptyText text="لا توجد سجلات نسخ احتياطي مسجلة في قاعدة البيانات بعد." />}</Panel><Panel title="ما يجب توثيقه قبل التجربة" icon={<LockKeyhole className="size-5" />}><ul className="space-y-3 text-sm font-bold text-slate-600"><li>تحديد مزود النسخ الاحتياطي ومكان التخزين.</li><li>تشغيل npm run backup على السيرفر أو عبر cron.</li><li>توضيح مدة الاحتفاظ وآلية الاستعادة.</li></ul></Panel></div>;
 }
 
-function RolesPage({ users }: { users: AdminUser[] }) {
+const permissionLabels: Record<string, string> = { users: 'المستخدمون', records: 'العروض والطلبات', shares: 'الروابط', analytics: 'التحليلات', backups: 'النسخ الاحتياطي' };
+
+function RolesPage({ users, updateUser, tools }: { users: AdminUser[]; updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => Promise<void>; tools: AdminTools }) {
   const admins = users.filter((user) => user.role === 'admin').length;
+  const support = users.filter((user) => user.role === 'support').length;
   const brokers = users.filter((user) => user.role === 'broker').length;
-  return <div className="grid gap-5 md:grid-cols-3"><RoleCard title="Super Admin" value={admins} text="صلاحية إدارة الحسابات ومشاهدة لوحة الإدارة الحالية." /><RoleCard title="Broker" value={brokers} text="صلاحية الوسيط لاستخدام مساحة العمل والروابط السريعة." /><RoleCard title="Support" value={0} text="مطلوب لاحقا إذا رغبت الإدارة بفصل الدعم عن المشرف الكامل." /></div>;
+  const adminUsers = users.filter((user) => user.role === 'admin' || user.role === 'support');
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-5 md:grid-cols-3"><RoleCard title="Admin" value={admins} text="صلاحية كاملة لإدارة الحسابات واللوحة." /><RoleCard title="Support" value={support} text="صلاحيات وصول محددة حسب الاختيارات." /><RoleCard title="Broker" value={brokers} text="صلاحية الوسيط لاستخدام مساحة العمل والروابط." /></div>
+      <Panel title="إضافة مشرف أو دعم" icon={<Plus className="size-5" />}>
+        <div className="grid gap-3 lg:grid-cols-[1fr_180px_auto]">
+          <input value={tools.email} onChange={(event) => tools.setEmail(event.target.value)} placeholder="بريد حساب موجود" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
+          <select value={tools.role} onChange={(event) => tools.setRole(event.target.value as 'admin' | 'support')} className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold"><option value="support">Support</option><option value="admin">Admin</option></select>
+          <button disabled={tools.busy || !tools.email.trim()} onClick={() => void tools.submit()} className="rounded-2xl bg-sky-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">+ إضافة مشرف</button>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">{Object.entries(permissionLabels).map(([key, label]) => <label key={key} className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-600"><input type="checkbox" checked={tools.permissions[key] === true} onChange={(event) => tools.setPermissions({ ...tools.permissions, [key]: event.target.checked })} />{label}</label>)}</div>
+      </Panel>
+      <Panel title="صلاحيات المشرفين" icon={<KeyRound className="size-5" />}>
+        <DataTable headers={['الحساب', 'الدور', 'الصلاحيات', 'الحالة']}>
+          {adminUsers.map((user) => <tr key={user.id}><Cell><b>{user.name}</b><span>{user.email}</span></Cell><td><select value={user.role} onChange={(event) => void updateUser(user.id, { role: event.target.value as AdminRole })} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"><option value="support">Support</option><option value="admin">Admin</option></select></td><td><div className="flex flex-wrap gap-1.5">{Object.entries(permissionLabels).map(([key, label]) => <label key={key} className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-[11px] font-black text-slate-500"><input type="checkbox" checked={user.admin_permissions?.[key] === true || user.role === 'admin'} disabled={user.role === 'admin'} onChange={(event) => void updateUser(user.id, { permissions: { ...(user.admin_permissions ?? {}), [key]: event.target.checked } })} />{label}</label>)}</div></td><td><StatusBadge label={user.is_active ? 'نشط' : 'معطل'} tone={user.is_active ? 'green' : 'red'} /></td></tr>)}
+        </DataTable>
+      </Panel>
+    </div>
+  );
 }
 
-function AuditPage({ logs }: { logs: AuditLog[] }) {
-  return <Panel title="سجل دخول/تعديل الإدارة" icon={<ShieldCheck className="size-5" />}><DataTable headers={['الإجراء', 'المشرف', 'المستخدم', 'الوقت', 'التفاصيل']}>{logs.map((log) => <tr key={log.id}><Cell><b>{log.action}</b></Cell><Cell>{log.admin_name || 'غير محدد'}</Cell><Cell>{log.target_name || 'غير محدد'}</Cell><Cell>{fmtDateTime(log.created_at)}</Cell><Cell>{JSON.stringify(log.details ?? {})}</Cell></tr>)}</DataTable></Panel>;
+function AuditPage({ logs, onOpenUser }: { logs: AuditLog[]; onOpenUser: (userId: string) => void }) {
+  return <Panel title="سجل دخول/تعديل الإدارة" icon={<ShieldCheck className="size-5" />}><DataTable headers={['الإجراء', 'المشرف', 'المستخدم', 'الوقت', 'التفاصيل']}>{logs.map((log) => <tr key={log.id}><Cell><b>{log.action}</b></Cell><Cell>{log.admin_user_id ? <button type="button" onClick={() => onOpenUser(log.admin_user_id!)} className="font-black text-sky-700 hover:underline">{log.admin_name || 'مشرف'}</button> : log.admin_name || 'غير محدد'}</Cell><Cell>{log.target_user_id ? <button type="button" onClick={() => onOpenUser(log.target_user_id!)} className="font-black text-sky-700 hover:underline">{log.target_name || 'مستخدم'}</button> : log.target_name || 'غير محدد'}</Cell><Cell>{fmtDateTime(log.created_at)}</Cell><Cell>{JSON.stringify(log.details ?? {})}</Cell></tr>)}</DataTable></Panel>;
 }
 
 function FunnelPage({ funnel }: { funnel: Record<string, number> }) {
@@ -450,11 +553,11 @@ function SuggestionsPage({ suggestions }: { suggestions: Overview['suggestions']
   return <Panel title="اقتراحات الوسطاء" icon={<MessageSquareText className="size-5" />}><DataTable headers={['الاقتراح', 'الحالة', 'التاريخ']}>{suggestions.map((item) => <tr key={item.id}><Cell><b>{item.title}</b></Cell><td>{item.status}</td><td>{fmtDateTime(item.created_at)}</td></tr>)}</DataTable></Panel>;
 }
 
-function ShareStatsPage({ shares, now }: { shares: ShareRow[]; now: string }) {
+function ShareStatsPage({ shares, now, onOpenUser, onOpenRecord }: { shares: ShareRow[]; now: string; onOpenUser: (userId: string) => void; onOpenRecord: (recordId: string) => void }) {
   const views = shares.reduce((sum, row) => sum + row.views, 0);
   const nowMs = Date.parse(now);
   const active = shares.filter((row) => !row.revoked_at && (!row.expires_at || Date.parse(row.expires_at) > nowMs)).length;
-  return <div className="space-y-6"><div className="grid gap-5 md:grid-cols-3"><MiniStat label="إجمالي الروابط" value={shares.length} /><MiniStat label="روابط فعالة" value={active} /><MiniStat label="المشاهدات" value={views} /></div><SharesPage rows={[...shares].sort((a, b) => b.views - a.views).slice(0, 20)} now={now} /></div>;
+  return <div className="space-y-6"><div className="grid gap-5 md:grid-cols-3"><MiniStat label="إجمالي الروابط" value={shares.length} /><MiniStat label="روابط فعالة" value={active} /><MiniStat label="المشاهدات" value={views} /></div><SharesPage rows={[...shares].sort((a, b) => b.views - a.views).slice(0, 20)} now={now} onOpenUser={onOpenUser} onOpenRecord={onOpenRecord} /></div>;
 }
 
 function UsagePage({ title, icon, rows, empty }: { title: string; icon: ReactNode; rows: UsageRow[]; empty: string }) {
@@ -510,8 +613,43 @@ function BarRow({ label, value, max, suffix }: { label: string; value: number; m
 }
 
 function ActivityChart({ rows }: { rows: DailyRow[] }) {
-  const max = Math.max(1, ...rows.map((row) => row.active_users + row.properties + row.requests + row.shares));
-  return <div className="flex h-72 items-end gap-1 rounded-3xl border border-slate-100 bg-slate-50 p-4">{rows.map((row) => { const total = row.active_users + row.properties + row.requests + row.shares; return <div key={row.date} title={`${row.date}: ${total}`} className="flex flex-1 items-end"><div className="w-full rounded-t-xl bg-sky-600 transition-all hover:bg-sky-500" style={{ height: `${Math.max(4, (total / max) * 100)}%` }} /></div>; })}</div>;
+  const totals = rows.map((row) => row.active_users + row.properties + row.requests + row.shares + row.ai);
+  const max = Math.max(1, ...totals);
+  const width = 760;
+  const height = 260;
+  const pad = 28;
+  const points = totals.map((total, index) => {
+    const x = pad + (index / Math.max(1, totals.length - 1)) * (width - pad * 2);
+    const y = height - pad - (total / max) * (height - pad * 2);
+    return { x, y, total, date: rows[index]?.date ?? '' };
+  });
+  const line = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
+  const area = `${line} L ${width - pad} ${height - pad} L ${pad} ${height - pad} Z`;
+  return (
+    <div className="rounded-3xl border border-slate-100 bg-slate-50 p-4">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-72 w-full overflow-visible" role="img" aria-label="رسم خطي لاستخدام المنصة آخر 30 يوم">
+        <defs>
+          <linearGradient id="adminUsageArea" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor="#0284c7" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="#0284c7" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3].map((lineIndex) => {
+          const y = pad + lineIndex * ((height - pad * 2) / 3);
+          return <line key={lineIndex} x1={pad} x2={width - pad} y1={y} y2={y} stroke="#e2e8f0" strokeWidth="1" />;
+        })}
+        <path d={area} fill="url(#adminUsageArea)" />
+        <path d={line} fill="none" stroke="#0284c7" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" />
+        {points.map((point) => <circle key={`${point.date}-${point.x}`} cx={point.x} cy={point.y} r="4.5" fill="#fff" stroke="#0284c7" strokeWidth="3"><title>{`${point.date}: ${point.total}`}</title></circle>)}
+      </svg>
+      <div className="mt-2 flex flex-wrap gap-3 text-xs font-black text-slate-500"><span>النشاط = مستخدمون نشطون + عقارات + طلبات + روابط + AI</span><span className="nums-latin">أعلى يوم: {max}</span></div>
+    </div>
+  );
+}
+
+function TrendBadge({ value }: { value: number }) {
+  const isUp = value >= 0;
+  return <span className={cn('mt-2 inline-flex items-center rounded-full px-2 py-1 text-xs font-black nums-latin', isUp ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700')}>{isUp ? '↑' : '↓'} {Math.abs(value)}%</span>;
 }
 
 function StatusBadge({ label, tone }: { label: string; tone: 'green' | 'red' | 'amber' }) {

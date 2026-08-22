@@ -11,11 +11,12 @@ export type AppUser = {
   username: string;
   phone: string;
   name: string;
-  role: "admin" | "broker";
+  role: "admin" | "support" | "broker";
   timezone: string;
   falLicense: string;
   emailConfirmed: boolean;
   referralCode?: string;
+  adminPermissions?: Record<string, boolean>;
 };
 
 export const sessionCookieName = "wasit_session";
@@ -55,11 +56,12 @@ function rowToUser(row: Record<string, unknown>): AppUser {
     username: String(row.username || row.phone || row.email),
     phone: String(row.phone || ""),
     name: String(row.name || "وسيط عقاري"),
-    role: row.role === "admin" ? "admin" : "broker",
+    role: row.role === "admin" || row.role === "support" ? row.role : "broker",
     timezone: String(row.timezone || "Asia/Riyadh"),
     falLicense: String(row.fal_license || ""),
     emailConfirmed: Boolean(row.email_confirmed_at),
     referralCode: String(row.referral_code || ''),
+    adminPermissions: typeof row.admin_permissions === "object" && row.admin_permissions ? row.admin_permissions as Record<string, boolean> : {},
   };
 }
 
@@ -99,7 +101,7 @@ export async function getCurrentUser() {
 
   const result = await getDb().query(
     `
-      select u.id, u.email, u.username, u.phone, u.name, u.role, u.timezone, u.fal_license, u.email_confirmed_at, u.referral_code
+      select u.id, u.email, u.username, u.phone, u.name, u.role, u.timezone, u.fal_license, u.email_confirmed_at, u.referral_code, u.admin_permissions
       from app_sessions s
       join app_users u on u.id = s.user_id
       where s.token_hash = $1 and s.expires_at > now() and u.is_active = true

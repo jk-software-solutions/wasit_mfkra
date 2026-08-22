@@ -163,7 +163,7 @@ export interface ActivityLog {
 export interface Profile {
   name: string;
   email: string;
-  role: 'admin' | 'broker';
+  role: 'admin' | 'support' | 'broker';
   timezone: string;
   falLicense: string;
   tier: string;

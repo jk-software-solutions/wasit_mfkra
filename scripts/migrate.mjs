@@ -35,6 +35,7 @@ const migrations = [
   "202608020003_account_fields_and_otp.sql",
   "202608110001_admin_and_referrals.sql",
   "202608190001_app_event_logs.sql",
+  "202608220001_beta_launch_polish.sql",
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

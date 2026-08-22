@@ -4,6 +4,14 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "مفكرة الوسيط",
   description: "MVP لإدارة العروض والطلبات والعملاء والتذكيرات العقارية.",
+  manifest: "/manifest.webmanifest",
+  applicationName: "مفكرة الوسيط",
+  appleWebApp: {
+    capable: true,
+    title: "مفكرة الوسيط",
+    statusBarStyle: "black-translucent",
+  },
+  themeColor: "#0c1a36",
 };
 
 export default function RootLayout({

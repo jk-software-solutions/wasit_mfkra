@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const phone = normalizePhone(identifier);
   const result = await getDb().query(
     `
-      select id, email, username, phone, name, role, timezone, fal_license, password_hash, email_confirmed_at, is_active, referral_code
+      select id, email, username, phone, name, role, timezone, fal_license, password_hash, email_confirmed_at, is_active, referral_code, admin_permissions
       from app_users
       where lower(email) = lower($1)
         or lower(username) = lower($1)
@@ -54,11 +54,12 @@ export async function POST(request: Request) {
       username: String(row.username || row.phone || row.email),
       phone: String(row.phone || ""),
       name: String(row.name || "وسيط عقاري"),
-      role: row.role === "admin" ? "admin" : "broker",
+      role: row.role === "admin" || row.role === "support" ? row.role : "broker",
       timezone: String(row.timezone || "Asia/Riyadh"),
       falLicense: String(row.fal_license || ""),
       emailConfirmed: Boolean(row.email_confirmed_at),
       referralCode: String(row.referral_code || ''),
+      adminPermissions: typeof row.admin_permissions === "object" && row.admin_permissions ? row.admin_permissions : {},
     },
     message: "تم تسجيل الدخول بنجاح.",
   });

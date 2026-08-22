@@ -24,6 +24,37 @@
   --radius: 0.75rem;
 }
 
+:root[data-theme="light"] {
+  --background: 215 36% 96%;
+  --foreground: 222 48% 13%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 48% 13%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 48% 13%;
+  --secondary: 214 30% 91%;
+  --secondary-foreground: 222 48% 18%;
+  --muted: 214 26% 92%;
+  --muted-foreground: 219 14% 42%;
+  --accent: 210 35% 92%;
+  --accent-foreground: 222 48% 18%;
+  --border: 214 25% 82%;
+  --input: 214 25% 82%;
+}
+
+:root[data-theme="light"] .navy-gradient,
+:root[data-theme="light"] .bg-card {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .text-white {
+  color: #111827;
+}
+
+:root[data-theme="light"] .text-slate-200,
+:root[data-theme="light"] .text-slate-300 {
+  color: #334155;
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));

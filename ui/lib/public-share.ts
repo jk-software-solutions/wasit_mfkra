@@ -19,6 +19,7 @@ export type PublicShareLink = {
   expires_at: string | null;
   revoked_at: string | null;
   created_at: string;
+  views: number;
 };
 
 export const defaultPublicShareOptions = (shareOptions: ShareOptions): PublicShareOptions => ({

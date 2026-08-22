@@ -47,7 +47,7 @@ export async function PUT(request: Request) {
       username: String(row.username || row.phone || row.email),
       phone: String(row.phone || ""),
       name: String(row.name || "وسيط عقاري"),
-      role: row.role === "admin" ? "admin" : "broker",
+      role: row.role === "admin" || row.role === "support" ? row.role : "broker",
       timezone: String(row.timezone || "Asia/Riyadh"),
       falLicense: String(row.fal_license || ""),
       emailConfirmed: Boolean(row.email_confirmed_at),

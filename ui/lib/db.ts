@@ -25,7 +25,7 @@ export interface BackendUser {
   username: string;
   phone: string;
   name: string;
-  role: 'admin' | 'broker';
+  role: 'admin' | 'support' | 'broker';
   timezone: string;
   falLicense: string;
   emailConfirmed: boolean;
@@ -412,7 +412,7 @@ export function initializeDB(workspaceValue: unknown, user: BackendUser) {
       timezone: user.timezone || 'Asia/Riyadh',
       phone: user.phone || asString(profileValue.phone),
       falLicense: user.falLicense || asString(profileValue.falLicense, 'غير مضاف'),
-      tier: user.role === 'admin' ? 'ذهبي 🥇' : asString(profileValue.tier, 'وسيط نشط'),
+      tier: user.role === 'admin' ? 'ذهبي 🥇' : user.role === 'support' ? 'دعم المنصة' : asString(profileValue.tier, 'وسيط نشط'),
       referralCode: user.referralCode || asString(profileValue.referralCode) || `BROKER-${user.id.slice(-4).toUpperCase()}`,
       defaultReminderDays: reminderDays(profileValue.defaultReminderDays),
       apiKeys: {},
