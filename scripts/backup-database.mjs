@@ -47,6 +47,13 @@ const client = new Client({
 });
 
 await client.connect();
+// Keep the backup command usable during a rolling deployment where the app
+// release may be newer than the database schema migration state.
+await client.query(`
+  alter table public.admin_backup_runs
+    add column if not exists artifact_path text,
+    add column if not exists size_bytes bigint
+`);
 const started = await client.query(
   `insert into admin_backup_runs (provider, storage_region, status, started_at, artifact_path)
    values ($1, $2, 'running', now(), $3)

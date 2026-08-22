@@ -35,13 +35,13 @@ export async function POST(request: Request) {
       set state = jsonb_set(
         state,
         '{notifications}',
-        to_jsonb($2::jsonb || coalesce(state->'notifications', '[]'::jsonb)),
+        to_jsonb($1::jsonb || coalesce(state->'notifications', '[]'::jsonb)),
         true
       )
       where user_id in (select id from app_users where is_active = true and role = 'broker')
       returning user_id
     `,
-    [user.id, JSON.stringify([notification])],
+    [JSON.stringify([notification])],
   );
 
   await logAppEvent({ userId: user.id, type: 'admin_broadcast_sent', entityType: 'notification', metadata: { recipients: result.rowCount ?? 0 } });
