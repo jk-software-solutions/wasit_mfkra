@@ -1,4 +1,4 @@
-const CACHE_NAME = "wasit-shell-v1";
+const CACHE_NAME = "wasit-shell-v2";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/pwa-icon.svg"];
 
 self.addEventListener("install", (event) => {
