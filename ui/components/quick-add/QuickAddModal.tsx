@@ -83,7 +83,8 @@ function draftFromParsed(parsed: ParsedListing, source: 'whatsapp' | 'voice', ra
   if ('adLicense' in parsed && typeof parsed.adLicense === 'string') draft.adLicense = parsed.adLicense;
   if ('falLicense' in parsed && typeof parsed.falLicense === 'string') draft.falLicense = parsed.falLicense;
   if ('category' in parsed && typeof parsed.category === 'string') draft.category = parsed.category;
-  if ('notes' in parsed && typeof parsed.notes === 'string') draft.notes = parsed.notes;
+  if ('notes' in parsed && typeof parsed.notes === 'string' && parsed.notes.trim()) draft.notes = parsed.notes.trim();
+  else if (rawText.trim()) draft.notes = rawText.trim();
   if ('contactNumber' in parsed && typeof parsed.contactNumber === 'string') {
     if (draft.kind === 'offer') draft.ownerPhone = parsed.contactNumber;
     else draft.clientPhone = parsed.contactNumber;

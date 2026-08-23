@@ -37,7 +37,7 @@ export function ShareDialog({
     showBidInstead: false,
     includeArea: true,
     includeMap: false,
-    includeImage: false,
+    includeImage: true,
     includeQuickLink: false,
   });
   const [recipientName, setRecipientName] = useState('');

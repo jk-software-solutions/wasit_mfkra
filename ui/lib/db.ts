@@ -30,6 +30,7 @@ export interface BackendUser {
   falLicense: string;
   emailConfirmed: boolean;
   referralCode?: string;
+  badgeLabel?: string;
 }
 
 const emptyProfile: Profile = {
@@ -414,6 +415,7 @@ export function initializeDB(workspaceValue: unknown, user: BackendUser) {
       falLicense: user.falLicense || asString(profileValue.falLicense, 'غير مضاف'),
       tier: user.role === 'admin' ? 'ذهبي 🥇' : user.role === 'support' ? 'دعم المنصة' : asString(profileValue.tier, 'وسيط نشط'),
       referralCode: user.referralCode || asString(profileValue.referralCode) || `BROKER-${user.id.slice(-4).toUpperCase()}`,
+      badgeLabel: user.badgeLabel || asString(profileValue.badgeLabel),
       defaultReminderDays: reminderDays(profileValue.defaultReminderDays),
       apiKeys: {},
     },
@@ -535,6 +537,12 @@ export const db = {
   },
   markAllNotificationsRead() {
     setState((current) => ({ ...current, notifications: current.notifications.map((item) => ({ ...item, read: true })) }));
+  },
+  markNotificationRead(id: string) {
+    setState((current) => ({
+      ...current,
+      notifications: current.notifications.map((item) => item.id === id ? { ...item, read: true } : item),
+    }));
   },
   addShareLog(log: Omit<ShareLog, 'id' | 'createdAt'>) {
     setState((current) => ({ ...current, shareLogs: [{ ...log, id: uid(), createdAt: now() }, ...current.shareLogs], activity: logActivity(current, 'shared', `مشاركة عبر ${log.platform === 'whatsapp' ? 'واتساب' : 'منصة X'}`, log.listingId, log.listingTitle) }));

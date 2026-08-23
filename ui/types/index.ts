@@ -170,6 +170,7 @@ export interface Profile {
   phone: string;
   city: string;
   referralCode: string;
+  badgeLabel?: string;
   defaultReminderDays: number;
   apiKeys: {
     mapbox?: string;

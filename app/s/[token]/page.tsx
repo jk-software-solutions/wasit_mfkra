@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
+import type { Metadata } from "next";
 import { hashToken } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
 import { logAppEvent } from "@/lib/events";
@@ -8,6 +10,23 @@ import { type PublicShareSnapshot } from "@/lib/share-snapshots";
 type SharePageProps = {
   params: Promise<{ token: string }>;
 };
+
+async function getShareForToken(token: string) {
+  return getDb().query(
+    `select s.title, s.snapshot from share_snapshots s join workspace_snapshots w on w.user_id = s.user_id where s.token_hash = $1 and s.revoked_at is null and (s.expires_at is null or s.expires_at > now()) and exists (select 1 from jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value) where record.value->>'id' = s.record_id and coalesce(record.value->>'deletedAt', '') = '' and coalesce(record.value->>'archivedAt', '') = '') limit 1`,
+    [hashToken(token)],
+  );
+}
+
+export async function generateMetadata({ params }: SharePageProps): Promise<Metadata> {
+  const { token } = await params;
+  const row = (await getShareForToken(token)).rows[0];
+  if (!row) return { title: "الرابط غير متاح - مفكرة الوسيط" };
+  const snapshot = row.snapshot as PublicShareSnapshot;
+  const image = snapshot.imageId ? `/api/public-shares/${encodeURIComponent(token)}/image` : undefined;
+  const appUrl = process.env.APP_URL?.trim();
+  return { ...(appUrl ? { metadataBase: new URL(appUrl) } : {}), title: snapshot.title || row.title, description: "مشاركة عقارية من مفكرة الوسيط", openGraph: { title: snapshot.title || row.title, description: "مشاركة عقارية من مفكرة الوسيط", ...(image ? { images: [{ url: image }] } : {}) } };
+}
 
 function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -36,25 +55,7 @@ function Detail({ label, value }: { label: string; value: string | number | null
 
 export default async function SharePage({ params }: SharePageProps) {
   const { token } = await params;
-  const result = await getDb().query(
-    `
-      select s.id, s.user_id, s.record_id, s.title, s.snapshot, s.expires_at, s.created_at
-      from share_snapshots s
-      join workspace_snapshots w on w.user_id = s.user_id
-      where s.token_hash = $1
-        and s.revoked_at is null
-        and (s.expires_at is null or s.expires_at > now())
-        and exists (
-          select 1
-          from jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value)
-          where record.value->>'id' = s.record_id
-            and coalesce(record.value->>'deletedAt', '') = ''
-            and coalesce(record.value->>'archivedAt', '') = ''
-        )
-      limit 1
-    `,
-    [hashToken(token)],
-  );
+  const result = await getDb().query(`select s.id, s.user_id, s.record_id, s.title, s.snapshot, s.expires_at, s.created_at from share_snapshots s join workspace_snapshots w on w.user_id = s.user_id where s.token_hash = $1 and s.revoked_at is null and (s.expires_at is null or s.expires_at > now()) and exists (select 1 from jsonb_array_elements(coalesce(w.state->'records', '[]'::jsonb)) as record(value) where record.value->>'id' = s.record_id and coalesce(record.value->>'deletedAt', '') = '' and coalesce(record.value->>'archivedAt', '') = '') limit 1`, [hashToken(token)]);
 
   const row = result.rows[0];
   if (!row) {
@@ -109,6 +110,7 @@ export default async function SharePage({ params }: SharePageProps) {
 
         <footer className="text-center text-xs leading-6 text-slate-500">
           هذا الرابط يعرض فقط البيانات التي سمح الوسيط بمشاركتها. قد تنتهي صلاحية الرابط أو يتم إلغاؤه لاحقاً.
+          <Link href="/" className="mt-2 block font-black text-teal-700 hover:underline">أنشئ مفكرتك العقارية مع مفكرة الوسيط</Link>
         </footer>
       </section>
     </main>

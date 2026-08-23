@@ -60,7 +60,7 @@ export function AccountPage() {
     includeContact: false,
     includeNotes: false,
     includeMap: true,
-    includeImage: false,
+    includeImage: true,
     expiresInDays: 30,
   });
 
@@ -115,12 +115,12 @@ export function AccountPage() {
       listing.createdAt,
       listing.notes ?? '',
     ]);
-    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-    const csv = `\uFEFF${[headers, ...rows].map((row) => row.map(escape).join(',')).join('\r\n')}`;
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
+    const workbook = `\uFEFF<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>table{border-collapse:collapse}th,td{border:1px solid #999;padding:6px;text-align:right}th{background:#e5bc55}</style></head><body><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`;
+    const url = URL.createObjectURL(new Blob([workbook], { type: 'application/vnd.ms-excel;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `wasit-listings-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `wasit-listings-${new Date().toISOString().slice(0, 10)}.xls`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -194,6 +194,28 @@ export function AccountPage() {
       message,
       options: shareOptionsForLog(),
     });
+  };
+
+  const shareNow = async (platform: 'whatsapp' | 'x') => {
+    if (!selectedShareRecord) return;
+    setShareBusy(true);
+    try {
+      let url = publicUrl;
+      if (!url && publicOptions.includeImage) {
+        const result = await createPublicShare(selectedShareRecord, publicOptions);
+        url = result.url;
+        setPublicUrl(url);
+        setLinks((current) => [result.share, ...current.filter((link) => link.id !== result.share.id)]);
+      }
+      const message = url ? `${currentShareText}\n\nرابط التفاصيل والصورة\n${url}` : currentShareText;
+      logShare(platform, message);
+      window.open(platform === 'whatsapp' ? waLink(undefined, message) : xShareUrl(message), '_blank', 'noopener');
+      toast.success(`تم تجهيز المشاركة عبر ${platform === 'whatsapp' ? 'واتساب' : 'منصة X'}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر تجهيز المشاركة.');
+    } finally {
+      setShareBusy(false);
+    }
   };
 
   const copyShareText = async () => {
@@ -282,8 +304,8 @@ export function AccountPage() {
               </button>
             )}
             <div className="grid grid-cols-3 gap-2">
-              <a href={waLink(undefined, textWithLink)} target="_blank" rel="noreferrer" onClick={() => logShare('whatsapp', textWithLink)} className="rounded-xl bg-emerald-600 px-3 py-2.5 text-center text-xs font-extrabold text-white"><MessageCircle className="inline-block w-4 h-4 ms-1" />واتساب</a>
-              <a href={xShareUrl(textWithLink)} target="_blank" rel="noreferrer" onClick={() => logShare('x', textWithLink)} className="rounded-xl border border-zinc-600 bg-zinc-800 px-3 py-2.5 text-center text-xs font-extrabold text-white"><Send className="inline-block w-4 h-4 ms-1" />X</a>
+              <button type="button" disabled={shareBusy} onClick={() => void shareNow('whatsapp')} className="rounded-xl bg-emerald-600 px-3 py-2.5 text-center text-xs font-extrabold text-white disabled:opacity-60"><MessageCircle className="inline-block w-4 h-4 ms-1" />واتساب</button>
+              <button type="button" disabled={shareBusy} onClick={() => void shareNow('x')} className="rounded-xl border border-zinc-600 bg-zinc-800 px-3 py-2.5 text-center text-xs font-extrabold text-white disabled:opacity-60"><Send className="inline-block w-4 h-4 ms-1" />X</button>
               <button type="button" onClick={() => void copyShareText()} className="rounded-xl border border-border bg-secondary/50 px-3 py-2.5 text-xs font-extrabold text-slate-200">{copiedShare ? <Check className="inline-block w-4 h-4 ms-1 text-emerald-300" /> : <Copy className="inline-block w-4 h-4 ms-1" />}{copiedShare ? 'نُسخ' : 'نسخ النص'}</button>
             </div>
           </>

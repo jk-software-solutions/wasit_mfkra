@@ -1,5 +1,6 @@
 alter table public.app_users
-  add column if not exists admin_permissions jsonb not null default '{}'::jsonb;
+  add column if not exists admin_permissions jsonb not null default '{}'::jsonb,
+  add column if not exists badge_label text;
 
 alter table public.app_users
   drop constraint if exists app_users_role_check;

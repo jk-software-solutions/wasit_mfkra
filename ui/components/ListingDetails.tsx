@@ -13,6 +13,7 @@ import {
   History,
   Pencil,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApp } from '@/ui/context/AppContext';
 import { db, isOverdue, useDB } from '@/ui/lib/db';
@@ -33,6 +34,7 @@ export function ListingDetails() {
   const [shareOpen, setShareOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   // always read the freshest version from the store
   const listing = listings.find((l) => l.id === viewingListing?.id) ?? null;
@@ -88,14 +90,16 @@ export function ListingDetails() {
             {mainImage && (
               <section className="space-y-2">
                 <div className="relative aspect-[16/9] overflow-hidden rounded-2xl border border-border bg-secondary/40">
-                  <Image src={mainImage.url} alt={mainImage.name} fill sizes="(min-width: 640px) 32rem, 100vw" unoptimized className="object-cover" />
+                  <button type="button" onClick={() => setLightboxUrl(mainImage.url)} className="absolute inset-0 cursor-zoom-in" aria-label="تكبير الصورة">
+                    <Image src={mainImage.url} alt={mainImage.name} fill sizes="(min-width: 640px) 32rem, 100vw" unoptimized className="object-cover" />
+                  </button>
                 </div>
                 {listing.images.length > 1 && (
                   <div className="grid grid-cols-4 gap-2">
-                    {listing.images.slice(0, 8).map((image) => (
-                      <div key={image.id} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-secondary/40">
+                    {listing.images.map((image) => (
+                      <button type="button" key={image.id} onClick={() => setLightboxUrl(image.url)} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-secondary/40" aria-label={`عرض ${image.name}`}>
                         <Image src={image.url} alt={image.name} fill sizes="6rem" unoptimized className="object-cover" />
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -321,6 +325,14 @@ export function ListingDetails() {
           </div>
         </SheetContent>
       </Sheet>
+      {lightboxUrl && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-black/85 p-4" role="dialog" aria-modal="true" aria-label="معاينة الصورة">
+          <button type="button" onClick={() => setLightboxUrl(null)} className="absolute right-4 top-4 grid size-10 place-items-center rounded-full border border-white/20 bg-black/50 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
+          <button type="button" onClick={() => setLightboxUrl(null)} className="relative h-[85vh] w-full max-w-5xl cursor-zoom-out">
+            <Image src={lightboxUrl} alt="صورة العقار المكبرة" fill sizes="100vw" unoptimized className="object-contain" />
+          </button>
+        </div>
+      )}
 
       <ShareDialog listing={listing} open={shareOpen} onOpenChange={setShareOpen} />
       <ArchiveDialog listing={listing} open={archiveOpen} onOpenChange={setArchiveOpen} />

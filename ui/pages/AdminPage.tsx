@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Award,
   ArchiveRestore,
   BarChart3,
   Bell,
@@ -43,6 +44,7 @@ type AdminTab =
   | 'activity'
   | 'trash'
   | 'shares'
+  | 'referrals'
   | 'ai'
   | 'errors'
   | 'backups'
@@ -71,6 +73,9 @@ interface AdminUser {
   record_count: number;
   offer_count: number;
   request_count: number;
+  referred_by: string | null;
+  referral_count: number;
+  badge_label: string | null;
 }
 
 interface AdminRecord {
@@ -201,6 +206,7 @@ const navigation: Array<{ section: string; items: Array<{ id: AdminTab; label: s
       { id: 'activity', label: 'نشاط المستخدمين', icon: Activity },
       { id: 'trash', label: 'سلة المحذوفات', icon: Trash2 },
       { id: 'shares', label: 'الروابط السريعة', icon: Link2 },
+      { id: 'referrals', label: 'الإحالات والأوسمة', icon: Award },
     ],
   },
   {
@@ -234,6 +240,7 @@ const pageTitles: Record<AdminTab, string> = {
   activity: 'نشاط المستخدمين',
   trash: 'سلة المحذوفات',
   shares: 'الروابط السريعة',
+  referrals: 'الإحالات والأوسمة',
   ai: 'استخدام الذكاء الاصطناعي',
   errors: 'أخطاء النظام',
   backups: 'النسخ الاحتياطية',
@@ -280,7 +287,7 @@ export function AdminPage() {
   const [adminBusy, setAdminBusy] = useState(false);
 
   useEffect(() => {
-    if (profile.role !== 'admin') return;
+    if (profile.role !== 'admin' && profile.role !== 'support') return;
     let cancelled = false;
     void fetchOverview(period)
       .then((overview) => { if (!cancelled) setData(overview); })
@@ -288,7 +295,7 @@ export function AdminPage() {
     return () => { cancelled = true; };
   }, [period, profile.role]);
 
-  const updateUser = async (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => {
+  const updateUser = async (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean>; badgeLabel?: string | null }) => {
     setBusyId(id);
     try {
       const response = await fetch(`/api/admin/users/${id}`, {
@@ -376,13 +383,14 @@ export function AdminPage() {
   );
 }
 
-function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (value: string) => void, busyId: string, updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => Promise<void>, adminTools: AdminTools) {
+function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (value: string) => void, busyId: string, updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean>; badgeLabel?: string | null }) => Promise<void>, adminTools: AdminTools) {
   if (tab === 'dashboard') return <Dashboard data={data} />;
   if (tab === 'users') return <UsersPage data={data} query={query} setQuery={setQuery} busyId={busyId} updateUser={updateUser} />;
   if (tab === 'properties') return <RecordsPage records={data.records} query={query} setQuery={setQuery} onOpenUser={(userId) => adminTools.open('users', userId)} />;
   if (tab === 'activity') return <ActivityPage users={data.users} />;
   if (tab === 'trash') return <TrashPage rows={data.trash} />;
   if (tab === 'shares') return <SharesPage rows={data.shares} now={data.generatedAt} onOpenUser={(userId) => adminTools.open('users', userId)} onOpenRecord={(recordId) => adminTools.open('properties', recordId)} />;
+  if (tab === 'referrals') return <ReferralsPage users={data.users} updateUser={updateUser} />;
   if (tab === 'ai') return <UsagePage title="استخدام الذكاء الاصطناعي" icon={<Bot className="size-5" />} rows={data.aiUsage} empty="لم يتم تسجيل عمليات AI بعد." />;
   if (tab === 'errors') return <ErrorsPage rows={data.errors} />;
   if (tab === 'backups') return <BackupsPage backup={data.backup} />;
@@ -500,7 +508,8 @@ function ErrorsPage({ rows }: { rows: EventRow[] }) {
 }
 
 function BackupsPage({ backup }: { backup: Overview['backup'] }) {
-  return <div className="grid gap-6 xl:grid-cols-2"><Panel title="حالة النسخ الاحتياطية" icon={<DatabaseBackup className="size-5" />}><div className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-amber-900"><p className="text-lg font-black">{backup.label}</p><p className="mt-2 text-sm leading-7">{backup.message}</p></div>{backup.runs.length ? <div className="mt-4 space-y-2">{backup.runs.map((run) => <div key={run.id} className="rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600"><b className={run.status === 'success' ? 'text-emerald-700' : run.status === 'failed' ? 'text-rose-700' : 'text-slate-950'}>{run.status}</b> · {run.provider || 'مزود غير محدد'} · {run.storage_region || 'منطقة غير محددة'}<span className="block text-xs text-slate-400">{fmtDateTime(run.started_at)}{run.finished_at ? ` · انتهت ${fmtDateTime(run.finished_at)}` : ''}</span>{run.artifact_path && <span className="block truncate text-xs text-slate-500">{run.artifact_path}</span>}{run.size_bytes ? <span className="block text-xs text-slate-500 nums-latin">{Math.round(run.size_bytes / 1024 / 1024)} MB</span> : null}</div>)}</div> : <EmptyText text="لا توجد سجلات نسخ احتياطي مسجلة في قاعدة البيانات بعد." />}</Panel><Panel title="ما يجب توثيقه قبل التجربة" icon={<LockKeyhole className="size-5" />}><ul className="space-y-3 text-sm font-bold text-slate-600"><li>تحديد مزود النسخ الاحتياطي ومكان التخزين.</li><li>تشغيل npm run backup على السيرفر أو عبر cron.</li><li>توضيح مدة الاحتفاظ وآلية الاستعادة.</li></ul></Panel></div>;
+  const tone = backup.status === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : backup.status === 'failed' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-900';
+  return <div className="grid gap-6 xl:grid-cols-2"><Panel title="حالة النسخ الاحتياطية" icon={<DatabaseBackup className="size-5" />}><div className={`rounded-3xl border p-6 ${tone}`}><p className="text-lg font-black">{backup.label}</p><p className="mt-2 text-sm leading-7">{backup.message}</p></div>{backup.runs.length ? <div className="mt-4 space-y-2">{backup.runs.map((run) => <div key={run.id} className="rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600"><b className={run.status === 'success' ? 'text-emerald-700' : run.status === 'failed' ? 'text-rose-700' : 'text-slate-950'}>{run.status}</b> · {run.provider || 'مزود غير محدد'} · {run.storage_region || 'منطقة غير محددة'}<span className="block text-xs text-slate-400">{fmtDateTime(run.started_at)}{run.finished_at ? ` · انتهت ${fmtDateTime(run.finished_at)}` : ''}</span>{run.artifact_path && <span className="block truncate text-xs text-slate-500">{run.artifact_path}</span>}{run.size_bytes ? <span className="block text-xs text-slate-500 nums-latin">{Math.round(run.size_bytes / 1024 / 1024)} MB</span> : null}</div>)}</div> : <EmptyText text="لا توجد سجلات نسخ احتياطي مسجلة في قاعدة البيانات بعد." />}</Panel><Panel title="ما يجب توثيقه قبل التجربة" icon={<LockKeyhole className="size-5" />}><ul className="space-y-3 text-sm font-bold text-slate-600"><li>تحديد مزود النسخ الاحتياطي ومكان التخزين.</li><li>تشغيل npm run backup على السيرفر أو عبر cron.</li><li>توضيح مدة الاحتفاظ وآلية الاستعادة.</li></ul></Panel></div>;
 }
 
 const permissionLabels: Record<string, string> = { users: 'المستخدمون', records: 'العروض والطلبات', shares: 'الروابط', analytics: 'التحليلات', backups: 'النسخ الاحتياطي' };
@@ -522,12 +531,17 @@ function RolesPage({ users, updateUser, tools }: { users: AdminUser[]; updateUse
         <div className="mt-4 flex flex-wrap gap-2">{Object.entries(permissionLabels).map(([key, label]) => <label key={key} className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-600"><input type="checkbox" checked={tools.permissions[key] === true} onChange={(event) => tools.setPermissions({ ...tools.permissions, [key]: event.target.checked })} />{label}</label>)}</div>
       </Panel>
       <Panel title="صلاحيات المشرفين" icon={<KeyRound className="size-5" />}>
-        <DataTable headers={['الحساب', 'الدور', 'الصلاحيات', 'الحالة']}>
-          {adminUsers.map((user) => <tr key={user.id}><Cell><b>{user.name}</b><span>{user.email}</span></Cell><td><select value={user.role} onChange={(event) => void updateUser(user.id, { role: event.target.value as AdminRole })} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"><option value="support">Support</option><option value="admin">Admin</option></select></td><td><div className="flex flex-wrap gap-1.5">{Object.entries(permissionLabels).map(([key, label]) => <label key={key} className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-[11px] font-black text-slate-500"><input type="checkbox" checked={user.admin_permissions?.[key] === true || user.role === 'admin'} disabled={user.role === 'admin'} onChange={(event) => void updateUser(user.id, { permissions: { ...(user.admin_permissions ?? {}), [key]: event.target.checked } })} />{label}</label>)}</div></td><td><StatusBadge label={user.is_active ? 'نشط' : 'معطل'} tone={user.is_active ? 'green' : 'red'} /></td></tr>)}
+        <DataTable headers={['الحساب', 'الدور', 'الصلاحيات', 'الحالة', 'إجراء']}>
+          {adminUsers.map((user) => <tr key={user.id}><Cell><b>{user.name}</b><span>{user.email}</span></Cell><td><select value={user.role} onChange={(event) => void updateUser(user.id, { role: event.target.value as AdminRole })} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold"><option value="support">Support</option><option value="admin">Admin</option></select></td><td><div className="flex flex-wrap gap-1.5">{Object.entries(permissionLabels).map(([key, label]) => <label key={key} className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-[11px] font-black text-slate-500"><input type="checkbox" checked={user.admin_permissions?.[key] === true || user.role === 'admin'} disabled={user.role === 'admin'} onChange={(event) => void updateUser(user.id, { permissions: { ...(user.admin_permissions ?? {}), [key]: event.target.checked } })} />{label}</label>)}</div></td><td><StatusBadge label={user.is_active ? 'نشط' : 'معطل'} tone={user.is_active ? 'green' : 'red'} /></td><td><button type="button" onClick={() => void updateUser(user.id, { role: 'broker', permissions: {} })} className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-black text-rose-700 hover:bg-rose-50">إزالة الصلاحية</button></td></tr>)}
         </DataTable>
       </Panel>
     </div>
   );
+}
+
+function ReferralsPage({ users, updateUser }: { users: AdminUser[]; updateUser: (id: string, patch: { badgeLabel?: string | null }) => Promise<void> }) {
+  const referred = [...users].sort((a, b) => b.referral_count - a.referral_count);
+  return <div className="space-y-6"><div className="grid gap-5 md:grid-cols-3"><MiniStat label="إجمالي المستخدمين المُحالين" value={users.reduce((sum, user) => sum + user.referral_count, 0)} /><MiniStat label="وسطاء لديهم إحالات" value={users.filter((user) => user.referral_count > 0).length} /><MiniStat label="أوسمة ممنوحة" value={users.filter((user) => user.badge_label).length} /></div><Panel title="الإحالات والأوسمة" icon={<Award className="size-5" />}><DataTable headers={['الوسيط', 'كود الإحالة', 'الإحالات', 'الوسام', 'إجراء']}>{referred.map((user) => <tr key={user.id}><Cell><b>{user.name}</b><span>{user.email}</span></Cell><Cell>{user.referral_code}</Cell><td className="nums-latin font-black">{user.referral_count}</td><td><input defaultValue={user.badge_label ?? ''} placeholder="مثال: وسيط متميز" onBlur={(event) => { const value = event.target.value.trim(); if (value !== (user.badge_label ?? '')) void updateUser(user.id, { badgeLabel: value || null }); }} className="w-full min-w-40 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold" /></td><td className="text-xs font-bold text-slate-500">يحفظ عند مغادرة الحقل</td></tr>)}</DataTable></Panel></div>;
 }
 
 function AuditPage({ logs, onOpenUser }: { logs: AuditLog[]; onOpenUser: (userId: string) => void }) {

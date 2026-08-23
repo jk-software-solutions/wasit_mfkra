@@ -155,11 +155,12 @@ export async function GET(request: Request) {
           from app_event_logs
           group by actor_user_id
         )
-        select u.id, u.email, u.name, u.phone, u.role, u.is_active, u.referral_code, u.admin_permissions, u.created_at, u.email_confirmed_at,
+        select u.id, u.email, u.name, u.phone, u.role, u.is_active, u.referral_code, u.referred_by, u.badge_label, u.admin_permissions, u.created_at, u.email_confirmed_at,
           last_activity.last_activity_at,
           coalesce(record_counts.record_count, 0)::int as record_count,
           coalesce(record_counts.offer_count, 0)::int as offer_count,
-          coalesce(record_counts.request_count, 0)::int as request_count
+          coalesce(record_counts.request_count, 0)::int as request_count,
+          (select count(*)::int from app_users referred where referred.referred_by = u.id) as referral_count
         from app_users u
         left join record_counts on record_counts.user_id = u.id
         left join last_activity on last_activity.user_id = u.id
@@ -317,7 +318,7 @@ export async function GET(request: Request) {
     ),
     db.query(
       `
-        select id, provider, storage_region, status, started_at, finished_at, details
+        select id, provider, storage_region, status, started_at, finished_at, artifact_path, size_bytes, details
         from admin_backup_runs
         order by started_at desc
         limit 20
@@ -364,12 +365,17 @@ export async function GET(request: Request) {
     funnel: funnel.rows[0],
     retention: retention.rows[0],
     featureUsage: featureUsage.rows,
-    backup: {
-      status: 'needs_configuration',
-      label: 'غير موثق في قاعدة البيانات',
-      message: 'المتطلبات تنص على ضرورة Backup فعلي قبل التجربة. اللوحة تعرض الحالة، لكن يجب ربط مهمة النسخ الاحتياطي الفعلية بسجل واضح.',
-      runs: backupRuns.rows,
-    },
+    backup: (() => {
+      const lastRun = backupRuns.rows[0];
+      if (lastRun?.status === 'success') return { status: 'success', label: 'آخر نسخة احتياطية ناجحة', message: `تم تسجيل آخر نسخة في ${new Intl.DateTimeFormat('ar-SA', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastRun.finished_at ?? lastRun.started_at))}.`, runs: backupRuns.rows };
+      if (lastRun?.status === 'failed') return { status: 'failed', label: 'آخر نسخة احتياطية فاشلة', message: 'آخر محاولة نسخ احتياطي فشلت. راجع تفاصيل السجل وشغّل مهمة النسخ مرة أخرى.', runs: backupRuns.rows };
+      return {
+        status: 'needs_configuration',
+        label: 'لم تُسجل نسخة احتياطية بعد',
+        message: 'جدول النسخ الاحتياطية موجود، لكن لم تُسجل عملية ناجحة بعد. شغّل npm run backup على السيرفر ثم حدّث اللوحة.',
+        runs: backupRuns.rows,
+      };
+    })(),
     satisfaction: satisfaction.rows[0] ?? { responses: 0, average: null },
     suggestions: suggestions.rows,
   });

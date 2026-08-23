@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { Award, Bell, Home, Tag, Inbox, Map as MapIcon, Users, UserCircle, Plus, Building2, ShieldCheck } from 'lucide-react';
 import { useApp } from '@/ui/context/AppContext';
-import { useDB } from '@/ui/lib/db';
+import { db, useDB } from '@/ui/lib/db';
 import { isOverdue } from '@/ui/lib/db';
 import { cn } from '@/ui/lib/utils';
 import { QuickAddModal } from '@/ui/components/quick-add/QuickAddModal';
@@ -20,7 +20,6 @@ const NAV_ITEMS = [
 
 export function Layout() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [dismissedNoticeId, setDismissedNoticeId] = useState('');
   const { openQuickAdd } = useApp();
   const { listings, profile, notifications } = useDB();
   const location = useLocation();
@@ -65,7 +64,7 @@ export function Layout() {
               {profile.name}
               <span className="inline-flex items-center gap-1 rounded-full border border-[#c9972f]/30 bg-[#c9972f]/15 px-1.5 py-0.5 text-[9px] text-[#e5bc55]">
                 <Award className="size-3" />
-                وسام تميز
+                {profile.badgeLabel || 'وسام تميز'}
               </span>
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">فال: {profile.falLicense}</p>
@@ -171,9 +170,9 @@ export function Layout() {
         {unreadCount > 0 && <span className="absolute -top-1 -left-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-[9px] text-white font-bold nums-latin">{unreadCount}</span>}
       </button>
 
-      {firstUnread && firstUnread.id !== dismissedNoticeId && (
+      {firstUnread && (
         <div className="fixed top-4 right-4 left-4 z-50 rounded-2xl border border-[#c9972f]/35 bg-[#0c1a36] p-3 text-white shadow-xl md:right-72 md:left-auto md:w-96">
-          <button onClick={() => setDismissedNoticeId(firstUnread.id)} className="absolute left-2 top-2 text-xs text-slate-400" aria-label="إغلاق">×</button>
+          <button onClick={() => db.markNotificationRead(firstUnread.id)} className="absolute left-2 top-2 text-xs text-slate-400" aria-label="إخفاء الإشعار">×</button>
           <p className="pe-6 text-sm font-extrabold">{firstUnread.title}</p>
           <p className="mt-1 max-h-12 overflow-hidden text-xs leading-6 text-slate-300">{firstUnread.body}</p>
           <button onClick={() => setNotificationsOpen(true)} className="mt-2 text-xs font-extrabold text-[#e5bc55]">عرض الإشعار</button>
