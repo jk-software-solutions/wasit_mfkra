@@ -117,6 +117,7 @@ function propertyTypeFromBackend(value: unknown): Listing['propertyType'] {
   if (type.includes('office') || type.includes('مكتب')) return 'office';
   if (type.includes('shop') || type.includes('محل')) return 'shop';
   if (type.includes('farm') || type.includes('مزرعة')) return 'farm';
+  if (type.includes('floor') || type.includes('دور')) return 'floor';
   if (type.includes('tower') || type.includes('برج')) return 'tower';
   if (type.includes('land') || type.includes('أرض') || type.includes('ارض')) return 'land';
   return 'other';
@@ -215,7 +216,7 @@ function backendStatus(listing: Listing): string {
 }
 
 function backendPropertyType(type: Listing['propertyType']): string {
-  return ({ land: 'أرض', villa: 'فيلا', apartment: 'شقة', building: 'عمارة', block: 'بلك', warehouse: 'مستودع', rest_house: 'استراحة', office: 'مكتب', shop: 'محل', farm: 'مزرعة', tower: 'برج', other: 'أخرى' } as const)[type];
+  return ({ land: 'أرض', villa: 'فيلا', apartment: 'شقة', building: 'عمارة', block: 'بلك', warehouse: 'مستودع', rest_house: 'استراحة', office: 'مكتب', shop: 'محل', farm: 'مزرعة', floor: 'دور', tower: 'برج', other: 'أخرى' } as const)[type];
 }
 
 function listingToBackend(listing: Listing, previousValue: unknown): JsonRecord {

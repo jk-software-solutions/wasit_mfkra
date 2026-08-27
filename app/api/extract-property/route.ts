@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
 import { logAppEvent } from "@/lib/events";
 import { normalizePropertyData } from "@/lib/normalize-property-data";
+import { parseListingText } from "@/ui/lib/parser";
 import { propertyJsonSchema } from "@/lib/property-schema";
 import { getServerAiKey } from "@/lib/server-ai-keys";
 
@@ -39,6 +40,9 @@ Safety:
 - Unknown scalar fields must be null and unknown lists must be empty.
 - missingFields must name important review items that are absent or genuinely ambiguous.
 - description must be concise Arabic and faithful to the message, with no marketing inventions.
+- Never put a phone number, plan number, plot number, block number, or street width into price, priceBid, pricePerMeter, or area. A phone is contactNumber only.
+- Keep all uncategorized facts in description. Keep the original message available for review; do not discard lines because their formatting is poor.
+- Extract offerCapacity when the message says مباشر، مع المالك، مع الوكيل، مع وسيط, or equivalent.
 - Return only JSON matching the required schema.`;
 
 type GeminiInteractionClient = {
@@ -97,6 +101,88 @@ function extractResponseText(response: unknown): string | null {
   return null;
 }
 
+function parseJsonResponse(value: string): unknown {
+  const cleaned = value.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(cleaned);
+}
+
+function schemaPropertyType(value: string) {
+  const map: Record<string, string> = {
+    land: "residential_land", villa: "villa", apartment: "apartment", building: "building", block: "block",
+    warehouse: "warehouse", rest_house: "rest_house", office: "office", shop: "shop", farm: "farm", tower: "tower", floor: "floor", other: "other",
+  };
+  return map[value] ?? "other";
+}
+
+function localFallback(text: string) {
+  const parsed = parseListingText(text);
+  const fields = parsed.fields;
+  return normalizePropertyData({
+    recordType: parsed.kind,
+    transactionType: parsed.kind === "offer" ? (parsed.status === "for_rent" ? "rent" : "sale") : (parsed.status === "rent" ? "rent_request" : "buy"),
+    propertyType: schemaPropertyType(parsed.propertyType),
+    customPropertyType: fields.customPropertyType ?? null,
+    category: parsed.category ?? null,
+    city: parsed.city || null,
+    districts: parsed.district ? [parsed.district] : [],
+    area: fields.area ?? null,
+    minimumArea: fields.areaMin ?? null,
+    maximumArea: fields.areaMax ?? null,
+    streetWidth: fields.streetWidth ?? null,
+    facade: fields.frontages ?? null,
+    facades: typeof fields.frontages === "string" ? fields.frontages.split(/[,،]/).map((item) => item.trim()).filter(Boolean) : [],
+    price: parsed.kind === "request" ? null : parsed.priceAsk ?? null,
+    priceBid: parsed.priceBid ?? null,
+    maximumBudget: parsed.kind === "request" ? parsed.priceAsk ?? null : null,
+    pricePerMeter: fields.meterPrice ?? null,
+    priceType: parsed.priceAmbiguous ? "unknown" : parsed.priceMode === "bid" ? "negotiable" : "net",
+    contactNumber: parsed.contactNumber ?? null,
+    description: parsed.notes ?? text.trim(),
+    lengths: fields.lengths ?? null,
+    planNumber: fields.planNo ?? null,
+    blockNumber: fields.blockNo ?? null,
+    plotNumber: fields.plotNo ?? null,
+    offerCapacity: fields.offerCapacity ?? null,
+    bedrooms: fields.bedrooms ?? null,
+    bathrooms: fields.bathrooms ?? null,
+    propertyAge: fields.age ?? null,
+    floors: fields.floors ?? null,
+    builtUpArea: fields.builtUpArea ?? null,
+    basementFloors: fields.basementFloors ?? null,
+    parkingPerBasement: fields.parkingPerBasement ?? null,
+    parkingTotal: fields.parkingTotal ?? null,
+    rentalOfferAmount: fields.rentalOfferAmount ?? null,
+    occupancyStatus: fields.occupancyStatus ?? null,
+    finishing: fields.finishing ?? null,
+    conversionPotential: fields.conversionPotential ?? null,
+    transferTaxNote: fields.transferTaxNote ?? null,
+    missingFields: [],
+    confidence: 0.55,
+  });
+}
+
+function applyDeterministicGuards(aiValue: unknown, text: string) {
+  const source = aiValue && typeof aiValue === "object" ? { ...(aiValue as Record<string, unknown>) } : {};
+  const local = parseListingText(text);
+  const localFields = local.fields;
+  const phone = local.contactNumber;
+  if (phone) source.contactNumber = phone;
+
+  // These labels have unambiguous syntax, so deterministic extraction wins over an AI guess.
+  const trustedFields = ["area", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "electricity", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal"];
+  const fieldMap: Record<string, string> = { area: "area", streetWidth: "streetWidth", lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber", meterPrice: "pricePerMeter", frontages: "facades", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors", parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal" };
+  for (const key of trustedFields) {
+    const value = localFields[key];
+    if (value !== undefined) source[fieldMap[key] ?? key] = key === "frontages" && typeof value === "string" ? value.split(/[,،]/).map((item) => item.trim()).filter(Boolean) : value;
+  }
+  if (local.priceAsk !== undefined && !local.priceAmbiguous) source.price = local.priceAsk;
+  if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
+  if (!source.description || String(source.description).trim().length < 12) source.description = text.trim();
+  const capacity = text.match(/(?:العرض\s+)?(?:مباشر|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط)/i)?.[0];
+  if (capacity) source.offerCapacity = capacity.trim();
+  return source;
+}
+
 async function extractWithGemini(client: GoogleGenAI, text: string) {
   const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
   const typedClient = client as unknown as GeminiInteractionClient;
@@ -136,11 +222,6 @@ export async function POST(request: Request) {
     return authFailure;
   }
 
-  const apiKey = getServerAiKey("GEMINI_API_KEY");
-  if (!apiKey) {
-    return errorResponse("مفتاح Gemini غير مضبوط على الخادم.", 500);
-  }
-
   let payload: unknown;
   try {
     payload = await request.json();
@@ -153,25 +234,26 @@ export async function POST(request: Request) {
     return errorResponse(parsedRequest.error.issues[0]?.message ?? "النص غير صالح.");
   }
 
+  const apiKey = getServerAiKey("GEMINI_API_KEY");
+  if (!apiKey) {
+    return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
+  }
+
   try {
     const client = new GoogleGenAI({ apiKey });
     const response = await extractWithGemini(client, parsedRequest.data.text);
     const responseText = extractResponseText(response);
 
     if (!responseText) {
-      return errorResponse("لم يرجع Gemini بيانات قابلة للقراءة.", 502);
+      throw new Error("Gemini returned no readable data.");
     }
 
-    const json = JSON.parse(responseText) as unknown;
-    const normalized = normalizePropertyData(json);
+    const json = parseJsonResponse(responseText);
+    const normalized = normalizePropertyData(applyDeterministicGuards(json, parsedRequest.data.text));
     await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: process.env.GEMINI_MODEL || "gemini-3.6-flash" } });
-    return NextResponse.json(normalized);
-  } catch (error) {
+    return NextResponse.json({ ...normalized, analysisSource: "gemini" });
+  } catch {
     await logAppEvent({ userId: user?.id, type: "ai_extract_failed", entityType: "ai" });
-    if (error instanceof SyntaxError) {
-      return errorResponse("رجع Gemini نتيجة ليست بصيغة JSON صحيحة.", 502);
-    }
-
-    return errorResponse("فشل تحليل البيانات العقارية. تحقق من مفتاح Gemini أو جرّب نصاً أوضح.", 502);
+    return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
   }
 }

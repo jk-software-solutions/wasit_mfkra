@@ -32,4 +32,11 @@ describe('parseListingText', () => {
     expect(parsed.priceMode).toBe('bid');
     expect(parsed.priceAmbiguous).toBe(false);
   });
+
+  it('keeps a phone number as contact data and never treats it as a price', () => {
+    const parsed = parseListingText('أرض للبيع في الرياض للتواصل 0501234567');
+    expect(parsed.contactNumber).toBe('966501234567');
+    expect(parsed.priceAsk).toBeUndefined();
+    expect(parsed.priceBid).toBeUndefined();
+  });
 });

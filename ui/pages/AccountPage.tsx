@@ -101,19 +101,27 @@ export function AccountPage() {
   const referralMessage = `أدعوك لتجربة منصة مفكرة الوسيط العقاري لإدارة العروض والطلبات والمتابعات العقارية.\n\nرابط التسجيل:\n${referralUrl}\n\nكود الدعوة: ${profile.referralCode}`;
 
   const exportListings = () => {
-    const headers = ['النوع', 'العنوان', 'المدينة', 'الحي', 'نوع العقار', 'السعر/الميزانية', 'السوم', 'المساحة', 'الحالة', 'تاريخ الإضافة', 'الملاحظات'];
+    const fieldKeys = [...new Set(listings.flatMap((listing) => Object.keys(listing.fields)))].sort();
+    const fieldLabels: Record<string, string> = { area: 'المساحة', streetWidth: 'عرض الشارع', frontages: 'الواجهات', lengths: 'الأطوال', planNo: 'رقم المخطط', blockNo: 'رقم البلك', plotNo: 'رقم القطعة', age: 'عمر العقار', bedrooms: 'الغرف', bathrooms: 'دورات المياه', builtUpArea: 'المسطحات البنائية', floors: 'الأدوار', basementFloors: 'أدوار البدروم', parkingPerBasement: 'مواقف لكل بدروم', parkingTotal: 'إجمالي المواقف', rentalOfferAmount: 'عرض الاستئجار', annualIncome: 'الدخل السنوي', occupancyStatus: 'حالة الإشغال', offerCapacity: 'صفة العرض', electricity: 'الكهرباء', ownersUnion: 'اتحاد ملاك', apartmentsCount: 'عدد الشقق' };
+    const headers = ['المعرف', 'النوع', 'العنوان', 'المدينة', 'الحي', 'نوع العقار', 'التصنيف', 'الحالة', 'الحد/الميزانية', 'السوم', 'رخصة فال', 'رقم الإعلان', 'اسم المالك/العميل', 'الجوال', 'تاريخ الإضافة', 'الملاحظات', ...fieldKeys.map((key) => fieldLabels[key] ?? key)];
     const rows = listings.map((listing) => [
+      listing.id,
       listing.kind === 'offer' ? 'عرض' : 'طلب',
       listing.title,
       listing.city,
       listing.district,
       listing.propertyType,
+      listing.category ?? '',
+      listing.status,
       listing.priceAsk ?? '',
       listing.priceBid ?? '',
-      listing.fields.area ?? '',
-      listing.status,
+      listing.falLicense ?? '',
+      listing.adLicense ?? '',
+      listing.kind === 'offer' ? listing.ownerName ?? '' : listing.clientName ?? '',
+      listing.kind === 'offer' ? listing.ownerPhone ?? '' : listing.clientPhone ?? '',
       listing.createdAt,
       listing.notes ?? '',
+      ...fieldKeys.map((key) => listing.fields[key] ?? ''),
     ]);
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character] ?? character));
     const workbook = `\uFEFF<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>table{border-collapse:collapse}th,td{border:1px solid #999;padding:6px;text-align:right}th{background:#e5bc55}</style></head><body><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`;
@@ -323,8 +331,8 @@ export function AccountPage() {
         </div>
         <div className="space-y-2">
           {!linksBusy && links.length ? links.slice(0, 8).map((link) => (
-            <div key={link.id} className="rounded-xl border border-border bg-secondary/40 p-3.5 flex flex-wrap items-center gap-3">
-              <div className="flex-1 min-w-48"><p className="font-bold text-white">{link.title}</p><p className="text-xs text-muted-foreground mt-1">{link.revoked_at ? 'ملغى' : link.expires_at ? `ينتهي ${fmtDateTime(link.expires_at)}` : 'بدون انتهاء'}</p></div>
+              <div key={link.id} className="rounded-xl border border-border bg-secondary/40 p-3.5 flex flex-wrap items-center gap-3">
+              <div className="flex-1 min-w-48"><p className="font-bold text-white">{link.url ? <a href={link.url} target="_blank" rel="noreferrer" className="hover:text-[#e5bc55] hover:underline">{link.title}</a> : link.title}</p><p className="text-xs text-muted-foreground mt-1">{link.revoked_at ? 'ملغى' : link.expires_at ? `ينتهي ${fmtDateTime(link.expires_at)}` : 'بدون انتهاء'}</p></div>
               <span className="inline-flex items-center gap-1 rounded-full border border-border bg-[#0a1730] px-2.5 py-1 text-[11px] font-extrabold text-slate-300 nums-latin"><Eye className="size-3.5 text-[#e5bc55]" />{link.views ?? 0}</span>
               {!link.revoked_at && <button onClick={async () => { await revokePublicShare(link.id); setLinks((current) => current.map((item) => item.id === link.id ? { ...item, revoked_at: new Date().toISOString() } : item)); }} className="text-xs font-extrabold text-red-300">إلغاء الرابط</button>}
             </div>

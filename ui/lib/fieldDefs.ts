@@ -132,6 +132,7 @@ export const TYPE_FIELDS: Record<PropertyType, FieldDef[]> = {
   office: COMMERCIAL_UNIT,
   shop: COMMERCIAL_UNIT,
   farm: FARM,
+  floor: COMMERCIAL_UNIT,
   tower: TOWER,
   other: OTHER,
 };

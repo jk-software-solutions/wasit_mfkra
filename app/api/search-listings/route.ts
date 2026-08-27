@@ -3,18 +3,20 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAuthenticatedRequest } from '@/lib/app-auth';
 import { getServerAiKey } from '@/lib/server-ai-keys';
+import { normalizeArabic } from '@/ui/lib/parser';
 
 export const runtime = 'nodejs';
 
 const requestSchema = z.object({ query: z.string().trim().min(2).max(500) });
 const filtersSchema = z.object({
-  propertyType: z.enum(['land', 'villa', 'apartment', 'building', 'block', 'warehouse', 'rest_house', 'office', 'shop', 'farm', 'tower', 'other']).nullable(),
+  propertyType: z.enum(['land', 'villa', 'apartment', 'building', 'block', 'warehouse', 'rest_house', 'office', 'shop', 'farm', 'floor', 'tower', 'other']).nullable(),
   city: z.string().nullable(),
   districts: z.array(z.string()),
   minArea: z.number().nonnegative().nullable(),
   maxArea: z.number().nonnegative().nullable(),
   minPrice: z.number().nonnegative().nullable(),
   maxPrice: z.number().nonnegative().nullable(),
+  streetWidth: z.number().nonnegative().nullable(),
   transaction: z.enum(['sale', 'rent', 'buy', 'rent_request']).nullable(),
 });
 
@@ -22,15 +24,22 @@ const responseSchema = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    propertyType: { type: ['string', 'null'], enum: ['land', 'villa', 'apartment', 'building', 'block', 'warehouse', 'rest_house', 'office', 'shop', 'farm', 'tower', 'other', null] },
+    propertyType: { type: ['string', 'null'], enum: ['land', 'villa', 'apartment', 'building', 'block', 'warehouse', 'rest_house', 'office', 'shop', 'farm', 'floor', 'tower', 'other', null] },
     city: { type: ['string', 'null'] },
     districts: { type: 'array', items: { type: 'string' } },
     minArea: { type: ['number', 'null'] }, maxArea: { type: ['number', 'null'] },
     minPrice: { type: ['number', 'null'] }, maxPrice: { type: ['number', 'null'] },
+    streetWidth: { type: ['number', 'null'] },
     transaction: { type: ['string', 'null'], enum: ['sale', 'rent', 'buy', 'rent_request', null] },
   },
-  required: ['propertyType', 'city', 'districts', 'minArea', 'maxArea', 'minPrice', 'maxPrice', 'transaction'],
+  required: ['propertyType', 'city', 'districts', 'minArea', 'maxArea', 'minPrice', 'maxPrice', 'streetWidth', 'transaction'],
 } as const;
+
+function localSearchFallback(query: string) {
+  const normalized = normalizeArabic(query);
+  const street = normalized.match(/(?:عرض\s*الشارع|شارع)\s*(\d{1,3})/);
+  return { propertyType: null, city: null, districts: [], minArea: null, maxArea: null, minPrice: null, maxPrice: null, streetWidth: street ? Number(street[1]) : null, transaction: null };
+}
 
 export async function POST(request: Request) {
   const { response } = await requireAuthenticatedRequest();
@@ -38,7 +47,7 @@ export async function POST(request: Request) {
   const payload = requestSchema.safeParse(await request.json().catch(() => null));
   if (!payload.success) return NextResponse.json({ error: 'عبارة البحث غير صالحة.' }, { status: 400 });
   const apiKey = getServerAiKey('GEMINI_API_KEY');
-  if (!apiKey) return NextResponse.json({ error: 'مفتاح Gemini غير مضبوط.' }, { status: 500 });
+  if (!apiKey) return NextResponse.json(localSearchFallback(payload.data.query));
   try {
     const client = new GoogleGenAI({ apiKey });
     const result = await client.models.generateContent({
@@ -55,6 +64,6 @@ export async function POST(request: Request) {
     if (!text) throw new Error('Gemini returned an empty search response.');
     return NextResponse.json(filtersSchema.parse(JSON.parse(String(text))));
   } catch {
-    return NextResponse.json({ error: 'تعذر تحليل البحث الذكي.' }, { status: 502 });
+    return NextResponse.json(localSearchFallback(payload.data.query));
   }
 }

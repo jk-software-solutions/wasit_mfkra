@@ -24,6 +24,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
           where record.value->>'id' = s.record_id
             and coalesce(record.value->>'deletedAt', '') = ''
             and coalesce(record.value->>'archivedAt', '') = ''
+            and coalesce(record.value->>'status', '') not in ('closed', 'fulfilled', 'archived')
         )
       limit 1
     `,

@@ -4,7 +4,7 @@ import type { ListingKind, PropertyCategory, PropertyType } from '@/ui/types';
 export type ServerPropertyData = {
   recordType: 'offer' | 'request';
   transactionType: 'sale' | 'rent' | 'buy' | 'rent_request' | null;
-  propertyType: 'residential_land' | 'commercial_land' | 'villa' | 'apartment' | 'building' | 'block' | 'farm' | 'office' | 'shop' | 'rest_house' | 'tower' | 'warehouse' | 'other' | null;
+  propertyType: 'residential_land' | 'commercial_land' | 'villa' | 'apartment' | 'building' | 'block' | 'farm' | 'office' | 'shop' | 'rest_house' | 'floor' | 'tower' | 'warehouse' | 'other' | null;
   customPropertyType: string | null;
   category: PropertyCategory | null;
   city: string | null;
@@ -48,6 +48,7 @@ export type ServerPropertyData = {
   finishing: string | null;
   conversionPotential: string | null;
   transferTaxNote: string | null;
+  offerCapacity?: string | null;
   missingFields: string[];
   confidence: number;
 };
@@ -89,6 +90,7 @@ function propertyTypeFromAI(type: ServerPropertyData['propertyType']): PropertyT
   if (type === 'office') return 'office';
   if (type === 'shop') return 'shop';
   if (type === 'tower') return 'tower';
+  if (type === 'floor') return 'floor';
   if (type === 'farm') return 'farm';
   if (type === 'other') return 'other';
   return 'land';
@@ -144,6 +146,7 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
   if (data.finishing) fields.finishing = data.finishing;
   if (data.conversionPotential) fields.conversionPotential = data.conversionPotential;
   if (data.transferTaxNote) fields.transferTaxNote = data.transferTaxNote;
+  if (data.offerCapacity) fields.offerCapacity = data.offerCapacity;
 
   const confidence = [
     `AI Gemini: ثقة ${Math.round(data.confidence * 100)}%`,

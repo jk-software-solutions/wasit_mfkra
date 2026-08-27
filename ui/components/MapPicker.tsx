@@ -15,12 +15,13 @@ function scheduleMapResize(map: import('maplibre-gl').Map) {
   window.setTimeout(resize, 1200);
 }
 
-export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { value: LatLng | null; onChange: (value: LatLng) => void; onDistrictFound?: (district: string) => void; height?: number }) {
+export function MapPicker({ value, onChange, onDistrictFound, onCityFound, height = 260 }: { value: LatLng | null; onChange: (value: LatLng) => void; onDistrictFound?: (district: string) => void; onCityFound?: (city: string) => void; height?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import('maplibre-gl').Map | null>(null);
   const markerRef = useRef<import('maplibre-gl').Marker | null>(null);
   const onChangeRef = useRef(onChange);
   const onDistrictFoundRef = useRef(onDistrictFound);
+  const onCityFoundRef = useRef(onCityFound);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -29,7 +30,7 @@ export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { 
   const selectedLat = value?.lat;
   const selectedLng = value?.lng;
 
-  useEffect(() => { onChangeRef.current = onChange; onDistrictFoundRef.current = onDistrictFound; }, [onChange, onDistrictFound]);
+  useEffect(() => { onChangeRef.current = onChange; onDistrictFoundRef.current = onDistrictFound; onCityFoundRef.current = onCityFound; }, [onChange, onDistrictFound, onCityFound]);
 
   async function reverseGeocode(point: LatLng) {
     if (!onDistrictFoundRef.current) return;
@@ -37,7 +38,9 @@ export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { 
       const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.lat}&lon=${point.lng}&accept-language=ar&zoom=16`);
       const data = await response.json();
       const district = data?.address?.neighbourhood || data?.address?.suburb || data?.address?.quarter || data?.address?.city_district;
+      const city = data?.address?.city || data?.address?.town || data?.address?.municipality || data?.address?.state_district;
       if (district) onDistrictFoundRef.current(String(district).replace(/^حي\s+/, ''));
+      if (city) onCityFoundRef.current?.(canonicalCity(String(city)));
     } catch { /* Location remains usable without reverse geocoding. */ }
   }
 
@@ -94,7 +97,7 @@ export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { 
       const point = { lat: Number(data[0].lat), lng: Number(data[0].lon) };
       mapRef.current?.flyTo({ center: [point.lng, point.lat], zoom: 15 });
       onChange(point);
-      onDistrictFound?.(query.trim().replace(/^حي\s+/, ''));
+      void reverseGeocode(point);
       setHint(`تم الانتقال إلى ${data[0].display_name?.split('،')[0] ?? query}`);
     } catch { setHint('تعذر البحث. تحقق من الاتصال.'); }
     finally { setSearching(false); }
@@ -120,4 +123,10 @@ export function MapPicker({ value, onChange, onDistrictFound, height = 260 }: { 
       <p className="text-[11px] text-muted-foreground">{hint}</p>
     </div>
   );
+}
+
+function canonicalCity(value: string): string {
+  const normalized = value.replace(/^محافظة\s+/, '').replace(/^مدينة\s+/, '').trim();
+  const aliases: Record<string, string> = { الرياض: 'الرياض', رِيَاض: 'الرياض', جده: 'جدة', جدة: 'جدة', مكه: 'مكة', مكة: 'مكة', المدينه: 'المدينة المنورة', المدينة: 'المدينة المنورة', بريده: 'بريدة', بريدة: 'بريدة' };
+  return aliases[normalized] ?? normalized;
 }

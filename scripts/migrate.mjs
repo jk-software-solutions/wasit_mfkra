@@ -37,6 +37,7 @@ const migrations = [
   "202608190001_app_event_logs.sql",
   "202608220001_beta_launch_polish.sql",
   "202608230001_referrals_badges.sql",
+  "202608270001_public_share_links.sql",
 ];
 const databaseUrl = process.env.DATABASE_URL;
 

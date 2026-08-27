@@ -207,7 +207,11 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
     const fields = isRequest
       ? [...REQUEST_FIELDS, ...COMMON_FIELDS, ...TYPE_FIELDS[draft.propertyType]]
       : [...COMMON_FIELDS, ...TYPE_FIELDS[draft.propertyType]];
-    return fields.filter((f, index) => fields.findIndex((candidate) => candidate.key === f.key) === index && (!f.childOf || Boolean(draft.fields[f.childOf])));
+    return fields.filter((f, index) => {
+      if (fields.findIndex((candidate) => candidate.key === f.key) !== index || (f.childOf && !draft.fields[f.childOf])) return false;
+      if ((draft.propertyType === 'land' || draft.propertyType === 'block') && ['bedrooms', 'bathrooms', 'age'].includes(f.key)) return false;
+      return true;
+    });
   }, [draft.propertyType, draft.fields, isRequest]);
 
   const uploadImages = async (files: FileList | null) => {
@@ -313,7 +317,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
       <div className="space-y-1.5">
         <span className="text-xs font-bold text-muted-foreground">نوع العقار</span>
         <div className="grid grid-cols-4 gap-1.5">
-          {(Object.entries(PROPERTY_TYPE_LABELS) as [PropertyType, string][]).map(([value, label]) => (
+          {(Object.entries(PROPERTY_TYPE_LABELS).filter(([value]) => value !== 'tower') as [PropertyType, string][]).map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -472,6 +476,16 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
         </div>
       )}
 
+      <label className="space-y-1.5 block">
+        <span className="text-xs font-bold text-muted-foreground">صفة العرض</span>
+        <input
+          value={String(draft.fields.offerCapacity ?? '')}
+          onChange={(event) => setField('offerCapacity', event.target.value || undefined)}
+          placeholder="مثال: مباشر، مع المالك، مع الوكيل"
+          className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#c9972f]/60"
+        />
+      </label>
+
       {/* contact */}
       <div className="grid sm:grid-cols-2 gap-2.5">
         <label className="space-y-1.5 block">
@@ -510,8 +524,9 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
           value={draft.lat ? { lat: draft.lat, lng: draft.lng! } : null}
           onChange={(ll) => onChange({ ...draft, lat: ll.lat, lng: ll.lng })}
           onDistrictFound={(district) => {
-            if (!draft.district) set('district', district);
+            set('district', district);
           }}
+          onCityFound={(city) => set('city', city)}
         />
         {!draft.lat && (
           <p className="text-[11px] font-semibold text-red-300/90 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">

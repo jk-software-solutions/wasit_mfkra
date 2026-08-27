@@ -11,6 +11,7 @@ export type PropertyType =
   | 'office' // مكتب
   | 'shop' // محل
   | 'farm' // مزرعة
+  | 'floor' // دور
   | 'tower' // برج
   | 'other';
 
@@ -201,6 +202,7 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   office: 'مكتب',
   shop: 'محل',
   farm: 'مزرعة',
+  floor: 'دور',
   tower: 'برج',
   other: 'أخرى',
 };

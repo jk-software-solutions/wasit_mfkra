@@ -41,7 +41,7 @@ const shareSchema = z.object({
   }),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   const { user, response } = await requireAuthenticatedRequest();
   if (response || !user) {
     return response;
@@ -49,7 +49,7 @@ export async function GET() {
 
   const result = await getDb().query(
     `
-      select s.id, s.record_id, s.title, s.expires_at, s.revoked_at, s.created_at,
+      select s.id, s.record_id, s.title, s.public_token, s.expires_at, s.revoked_at, s.created_at,
         coalesce(v.views, 0)::int as views
       from share_snapshots s
       left join (
@@ -65,7 +65,7 @@ export async function GET() {
     [user.id],
   );
 
-  return NextResponse.json({ shares: result.rows });
+  return NextResponse.json({ shares: result.rows.map((share) => ({ ...share, url: share.public_token ? `${publicAppUrl(request)}/s/${share.public_token}` : null })) });
 }
 
 export async function POST(request: Request) {
@@ -87,11 +87,11 @@ export async function POST(request: Request) {
 
   const result = await getDb().query(
     `
-      insert into share_snapshots (user_id, record_id, token_hash, title, snapshot, expires_at)
-      values ($1, $2, $3, $4, $5, $6)
-      returning id, record_id, title, expires_at, revoked_at, created_at
+      insert into share_snapshots (user_id, record_id, token_hash, public_token, title, snapshot, expires_at)
+      values ($1, $2, $3, $4, $5, $6, $7)
+      returning id, record_id, title, public_token, expires_at, revoked_at, created_at
     `,
-    [user.id, parsed.data.record.id, hashToken(token), parsed.data.record.title, snapshot, expiresAt],
+    [user.id, parsed.data.record.id, hashToken(token), token, parsed.data.record.title, snapshot, expiresAt],
   );
 
   await logAppEvent({

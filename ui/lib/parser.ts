@@ -13,6 +13,9 @@ export interface ParsedListing {
   /** true when no سوم/حد keyword found — classified as حد by default, user can toggle */
   priceAmbiguous: boolean;
   fields: Record<string, string | number | boolean | undefined>;
+  contactNumber?: string;
+  contactName?: string;
+  notes?: string;
   confidence: string[]; // human-readable list of what was detected
 }
 
@@ -52,11 +55,29 @@ function toMeasurement(token: string): number | undefined {
   return n === undefined ? undefined : Math.round(n * 100) / 100;
 }
 
+function extractSaudiPhone(text: string): string | undefined {
+  const match = text.match(/(?:\+?966|00966)?\s*(?:05|5)\s*[0-9٠-٩۰-۹](?:[\s-]*[0-9٠-٩۰-۹]){7,8}/);
+  if (!match) return undefined;
+  const digits = normalizeArabic(match[0]).replace(/\D/g, '');
+  if (digits.startsWith('9665')) return digits;
+  if (digits.startsWith('05')) return `966${digits.slice(1)}`;
+  if (digits.startsWith('5') && digits.length === 9) return `966${digits}`;
+  return undefined;
+}
+
+function isPhoneLike(value: number | undefined, phone?: string): boolean {
+  if (value === undefined) return false;
+  const digits = String(Math.trunc(value));
+  const phoneDigits = phone?.replace(/\D/g, '');
+  return digits === phoneDigits || /^9665\d{8}$/.test(digits) || /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits);
+}
+
 /** word-exact matching (normalized) — avoids «العارض» matching «أرض» */
 const TYPE_KEYWORDS: Array<{ type: PropertyType; words: string[] }> = [
   { type: 'villa', words: ['فيلا', 'الفيلا', 'فله', 'الفله', 'فلتين', 'فيلتين', 'فيلاين', 'فلل', 'دبلكس'] },
   { type: 'apartment', words: ['شقه', 'الشقه', 'شقتين', 'شقق'] },
   { type: 'building', words: ['عماره', 'العماره', 'عمارتين', 'عمائر'] },
+  { type: 'floor', words: ['دور', 'الدور', 'دورين', 'ادوار', 'طابق', 'طوابق'] },
   { type: 'block', words: ['بلك', 'البلك'] },
   { type: 'warehouse', words: ['مستودع', 'المستودع', 'مستودعات'] },
   { type: 'rest_house', words: ['استراحه', 'الاستراحه', 'شاليه'] },
@@ -72,6 +93,7 @@ export function parseListingText(raw: string): ParsedListing {
   const flat = text.replace(/\s+/g, ' ');
   const confidence: string[] = [];
   const fields: Record<string, string | number | boolean | undefined> = {};
+  const contactNumber = extractSaudiPhone(flat);
 
   // ---- kind & status ----
   const isRequest = /مطلوب|ابحث|ابغي|أبحث|محتاج|زبون\s+(?:يبي|يدور)|عميل\s+(?:يبي|يدور)|يبي|يدور/.test(flat);
@@ -104,6 +126,8 @@ export function parseListingText(raw: string): ParsedListing {
   }
   confidence.push('تم التعرف على نوع العقار');
   const category: PropertyCategory | undefined = /تجاري/.test(flat) ? 'commercial' : /صناعي/.test(flat) ? 'industrial' : /زراعي/.test(flat) ? 'agricultural' : /سكني/.test(flat) ? 'residential' : undefined;
+  const offerCapacityMatch = flat.match(/(?:العرض\s+)?(مباشر|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط)/);
+  if (offerCapacityMatch) fields.offerCapacity = offerCapacityMatch[1];
 
   // ---- district: حي X ----
   let district = '';
@@ -223,12 +247,18 @@ export function parseListingText(raw: string): ParsedListing {
   const askMatch = flat.match(/(?:حد|السعر|الصافي|صافي|سعر\s+البيع|البيع|فرص[هة])\s*[هة]?\s*[^0-9]{0,10}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
 
   if (bidMatch) {
-    priceBid = toAmount(bidMatch[1], bidMatch[2]);
-    confidence.push('سعر السوم (كلمة سوم/وصلت)');
+    const value = toAmount(bidMatch[1], bidMatch[2]);
+    if (!isPhoneLike(value, contactNumber)) {
+      priceBid = value;
+      confidence.push('سعر السوم (كلمة سوم/وصلت)');
+    }
   }
   if (askMatch) {
-    priceAsk = toAmount(askMatch[1], askMatch[2]);
-    confidence.push('سعر الحد (كلمة حد/الصافي)');
+    const value = toAmount(askMatch[1], askMatch[2]);
+    if (!isPhoneLike(value, contactNumber)) {
+      priceAsk = value;
+      confidence.push('سعر الحد (كلمة حد/الصافي)');
+    }
   }
 
   if (priceBid !== undefined || priceAsk !== undefined) {
@@ -238,7 +268,7 @@ export function parseListingText(raw: string): ParsedListing {
     // generic fallback: last big number that isn't area/street/age
     const generic = [...flat.matchAll(/(\d[\d,]{3,}(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف|ر\.?س|ريال)?/g)]
       .map((m) => toAmount(m[1], m[2]))
-      .filter((v): v is number => v !== undefined && v >= 1000 && v !== fields.area && v !== fields.streetWidth && v !== fields.age);
+      .filter((v): v is number => v !== undefined && v >= 1000 && !isPhoneLike(v, contactNumber) && v !== fields.area && v !== fields.streetWidth && v !== fields.age && v !== fields.planNo && v !== fields.plotNo && v !== fields.blockNo);
     if (generic.length > 0) {
       priceAsk = generic[generic.length - 1];
       priceMode = 'ask';
@@ -265,7 +295,7 @@ export function parseListingText(raw: string): ParsedListing {
     }
   }
 
-  return { kind, propertyType, category, status, district, city, priceBid, priceAsk, priceMode, priceAmbiguous, fields, confidence };
+  return { kind, propertyType, category, status, district, city, priceBid, priceAsk, priceMode, priceAmbiguous, fields, contactNumber, notes: raw.trim(), confidence };
 }
 
 /** Bidirectional land price: meter price × area */

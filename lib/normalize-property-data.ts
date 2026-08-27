@@ -18,6 +18,12 @@ function scalarToNullableNumber(value: unknown): number | null {
   return Number.isFinite(numberValue) ? numberValue : null;
 }
 
+function isPhoneLikeNumber(value: number | null): boolean {
+  if (value === null) return false;
+  const digits = String(Math.trunc(value));
+  return /^9665\d{8}$/.test(digits) || /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits);
+}
+
 function scalarToNullableInteger(value: unknown): number | null {
   const numberValue = scalarToNullableNumber(value);
   return numberValue === null ? null : Math.round(numberValue);
@@ -46,8 +52,8 @@ export function normalizePropertyData(input: unknown): PropertyData {
     streetWidth: scalarToNullableNumber(source.streetWidth),
     facade: scalarToNullableString(source.facade),
     facades: stringList(source.facades),
-    price: scalarToNullableNumber(source.price),
-    priceBid: scalarToNullableNumber(source.priceBid),
+    price: (() => { const value = scalarToNullableNumber(source.price); return isPhoneLikeNumber(value) ? null : value; })(),
+    priceBid: (() => { const value = scalarToNullableNumber(source.priceBid); return isPhoneLikeNumber(value) ? null : value; })(),
     maximumBudget: scalarToNullableNumber(source.maximumBudget),
     pricePerMeter: scalarToNullableNumber(source.pricePerMeter),
     targetPricePerMeter: scalarToNullableNumber(source.targetPricePerMeter),
@@ -61,6 +67,7 @@ export function normalizePropertyData(input: unknown): PropertyData {
     advertisementNumber: scalarToNullableString(source.advertisementNumber),
     contactNumber: scalarToNullableString(source.contactNumber),
     description: scalarToNullableString(source.description),
+    offerCapacity: scalarToNullableString(source.offerCapacity),
     lengths: scalarToNullableString(source.lengths),
     planNumber: scalarToNullableString(source.planNumber),
     blockNumber: scalarToNullableString(source.blockNumber),
