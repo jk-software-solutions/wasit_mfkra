@@ -72,6 +72,17 @@ function isPhoneLike(value: number | undefined, phone?: string): boolean {
   return digits === phoneDigits || /^9665\d{8}$/.test(digits) || /^05\d{8}$/.test(digits) || /^5\d{8}$/.test(digits);
 }
 
+function followsPerMeterUnit(text: string, match: RegExpMatchArray): boolean {
+  const index = match.index ?? 0;
+  const trailing = text.slice(index + match[0].length, index + match[0].length + 40);
+  return /^\s*(?:ر\.?\s*س|ريال)?\s*(?:ل(?:ل)?(?:متر|م2|م²)|\/\s*(?:متر|م2|م²))/.test(trailing);
+}
+
+function isInsideUrl(text: string, match: RegExpMatchArray): boolean {
+  const index = match.index ?? 0;
+  return /https?:\/\/\S*$/i.test(text.slice(Math.max(0, index - 160), index));
+}
+
 /** word-exact matching (normalized) — avoids «العارض» matching «أرض» */
 const TYPE_KEYWORDS: Array<{ type: PropertyType; words: string[] }> = [
   { type: 'villa', words: ['فيلا', 'الفيلا', 'فله', 'الفله', 'فلتين', 'فيلتين', 'فيلاين', 'فلل', 'دبلكس'] },
@@ -135,7 +146,7 @@ export function parseListingText(raw: string): ParsedListing {
   if (districtMatch) {
     district = districtMatch[1].trim();
     // stop at first known keyword boundary
-    const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر', 'شمال', 'جنوب', 'شرق', 'غرب', 'طريق'];
+    const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر', 'شمال', 'جنوب', 'شرق', 'غرب', 'طريق', 'بمدينه', 'بالمدينه', 'مدينة', 'مدينه', 'بالرياض'];
     for (const sw of stopWords) {
       const idx = district.indexOf(' ' + sw);
       if (idx > 0) district = district.slice(0, idx);
@@ -185,7 +196,9 @@ export function parseListingText(raw: string): ParsedListing {
   }
 
   // ---- street width ----
-  const streetMatch = flat.match(/شارع\s*(\d{1,3})/) || flat.match(/عرض\s*الشارع\s*(\d{1,3})/);
+  const streetMatch =
+    flat.match(/(?:شارع\s*(?:عرض\s*)?|عرض\s*الشارع\s*)(?:(?:شمالي(?:ه|ة)?|جنوبي(?:ه|ة)?|شرقي(?:ه|ة)?|غربي(?:ه|ة)?|ركني(?:ه|ة)?)\s*)*(\d{1,3})(?:\s*(?:م|متر))?/) ||
+    flat.match(/(?:شارع|عرض\s*الشارع)[^0-9]{0,24}(\d{1,3})\s*(?:م|متر)\b/);
   if (streetMatch) {
     fields.streetWidth = parseInt(streetMatch[1], 10);
     confidence.push(`عرض الشارع: ${streetMatch[1]}م`);
@@ -209,16 +222,25 @@ export function parseListingText(raw: string): ParsedListing {
   if (plotMatch) fields.plotNo = plotMatch[1];
   const blockMatch = flat.match(/(?:رقم\s*)?بلك\s*([A-Za-z0-9-]+)/) || flat.match(/(?:رقم\s*)?بلوك\s*([A-Za-z0-9-]+)/);
   if (blockMatch) fields.blockNo = blockMatch[1];
-  const lengthsMatch = flat.match(/(?:اطوالها|اطوال|الأطوال|الاطوال)\s*([0-9.,]+\s*[xX×]\s*[0-9.,]+)/);
+  const lengthsMatch = flat.match(/(?:اطوالها|اطوال|الأطوال|الاطوال|الأضلاع|الاضلاع)\s*[:：]?\s*([0-9.,]+\s*[xX×]\s*[0-9.,]+)/);
   if (lengthsMatch) fields.lengths = lengthsMatch[1].replace(/\s+/g, '').replace(/[xX]/g, '×');
   if (/واصله?\s+الكهرباء|واصلها\s+الكهرباء|الكهرباء\s+واصله?|كهرب/.test(flat)) fields.electricity = true;
 
-  // ---- meter price ----
-  const meterMatch = flat.match(/(?:سعر\s*)?المتر\s*(\d[\d,.]*)/) || flat.match(/متر\s*ب?\s*(\d[\d,.]*)/);
-  if (meterMatch) {
-    const v = toAmount(meterMatch[1]);
-    if (v && v < 1_000_000) fields.meterPrice = v;
+  // ---- price per meter ----
+  // Keep rates separate from total prices. Broker messages commonly say
+  // "السوم 10,000 ريال للمتر" and "البيع 12,000 ريال للمتر".
+  let bidMeterPrice: number | undefined;
+  let askMeterPrice: number | undefined;
+  const labeledMeterRates = [...flat.matchAll(/(سعر\s+البيع|سعر\s+السوم|السوم|سوم|شور|شوري|سيمت|وصلت|وصل|البيع|الحد|حد|الصافي|صافي)\s*(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?\s*(?:ر\.?\s*س|ريال)?\s*(?:ل(?:ل)?(?:متر|م2|م²)|\/\s*(?:متر|م2|م²))/g)];
+  for (const rate of labeledMeterRates) {
+    const value = toAmount(rate[2], rate[3]);
+    if (!value || value >= 1_000_000) continue;
+    if (/سوم|شور|سيمت|وصلت/.test(rate[1])) bidMeterPrice = value;
+    else askMeterPrice = value;
   }
+  const genericMeterRate = flat.match(/(?:سعر\s*)?المتر\s*[:：]?\s*(\d[\d,.]*(?:\.\d+)?)(?:\s*(مليون|ملايين|الف|ألف))?/);
+  const genericMeterPrice = genericMeterRate ? toAmount(genericMeterRate[1], genericMeterRate[2]) : undefined;
+  if (askMeterPrice ?? genericMeterPrice) fields.meterPrice = askMeterPrice ?? genericMeterPrice;
 
   // ---- villa-specific ----
   if (/درج\s*صاله|درج\s*صالة/.test(flat)) fields.stairType = 'صالة';
@@ -260,14 +282,14 @@ export function parseListingText(raw: string): ParsedListing {
   const bidMatch = flat.match(/(?:سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)[^0-9]{0,12}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
   const askMatch = flat.match(/(?:حد|السعر|الصافي|صافي|سعر\s+البيع|البيع|فرص[هة])\s*[هة]?\s*[^0-9]{0,10}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
 
-  if (bidMatch) {
+  if (bidMatch && !followsPerMeterUnit(flat, bidMatch)) {
     const value = toAmount(bidMatch[1], bidMatch[2]);
     if (!isPhoneLike(value, contactNumber)) {
       priceBid = value;
       confidence.push('سعر السوم (كلمة سوم/وصلت)');
     }
   }
-  if (askMatch) {
+  if (askMatch && !followsPerMeterUnit(flat, askMatch)) {
     const value = toAmount(askMatch[1], askMatch[2]);
     if (!isPhoneLike(value, contactNumber)) {
       priceAsk = value;
@@ -281,6 +303,7 @@ export function parseListingText(raw: string): ParsedListing {
   } else {
     // generic fallback: last big number that isn't area/street/age
     const generic = [...flat.matchAll(/(\d[\d,]{3,}(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف|ر\.?س|ريال)?/g)]
+      .filter((match) => !followsPerMeterUnit(flat, match) && !isInsideUrl(flat, match))
       .map((m) => toAmount(m[1], m[2]))
       .filter((v): v is number => v !== undefined && v >= 1000 && !isPhoneLike(v, contactNumber) && v !== fields.area && v !== fields.streetWidth && v !== fields.age && v !== fields.planNo && v !== fields.plotNo && v !== fields.blockNo);
     if (generic.length > 0) {
@@ -306,6 +329,10 @@ export function parseListingText(raw: string): ParsedListing {
         fields.meterPrice = calculatedMeter;
         confidence.push(`تم حساب سعر المتر: ${calculatedMeter.toLocaleString('en-US')} ر.س`);
       }
+    }
+    if (bidMeterPrice && priceBid === undefined) {
+      priceBid = landTotalFromMeter(bidMeterPrice, area);
+      if (priceBid !== undefined) confidence.push(`تم حساب السوم من سعر المتر: ${priceBid.toLocaleString('en-US')} ر.س`);
     }
   }
 

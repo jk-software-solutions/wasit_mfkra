@@ -254,8 +254,15 @@ export async function POST(request: Request) {
     const normalized = normalizePropertyData(applyDeterministicGuards(json, parsedRequest.data.text));
     await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: process.env.GEMINI_MODEL || "gemini-3.6-flash" } });
     return NextResponse.json({ ...normalized, analysisSource: "gemini" });
-  } catch {
-    await logAppEvent({ userId: user?.id, type: "ai_extract_failed", entityType: "ai" });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 500) : "Unknown AI extraction failure";
+    console.error("AI property extraction failed", { userId: user?.id ?? null, reason });
+    await logAppEvent({
+      userId: user?.id,
+      type: "ai_extract_failed",
+      entityType: "ai",
+      metadata: { model: process.env.GEMINI_MODEL || "gemini-3.6-flash", reason },
+    });
     return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
   }
 }

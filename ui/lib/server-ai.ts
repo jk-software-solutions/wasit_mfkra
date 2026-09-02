@@ -54,20 +54,43 @@ export type ServerPropertyData = {
   confidence: number;
 };
 
-export async function extractPropertyWithServerAI(text: string, timeoutMs = 15000): Promise<ServerPropertyData> {
+class AiExtractionRequestError extends Error {
+  constructor(message: string, readonly retryable: boolean) {
+    super(message);
+  }
+}
+
+async function requestExtraction(text: string, timeoutMs: number): Promise<ServerPropertyData> {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
-  const response = await fetch('/api/extract-property', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: controller.signal,
-    body: JSON.stringify({ text }),
-  }).finally(() => window.clearTimeout(timeout));
+  const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch('/api/extract-property', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ text }),
+    });
+  } catch (error) {
+    const isTimeout = error instanceof DOMException && error.name === 'AbortError';
+    throw new AiExtractionRequestError(isTimeout ? 'انتهت مهلة التحليل عبر AI.' : 'تعذر الاتصال بخدمة التحليل عبر AI.', true);
+  } finally {
+    globalThis.clearTimeout(timeout);
+  }
   const body = (await response.json().catch(() => null)) as (ServerPropertyData & { error?: string }) | null;
   if (!response.ok || !body) {
-    throw new Error(body?.error || 'تعذر تحليل النص عبر AI.');
+    throw new AiExtractionRequestError(body?.error || 'تعذر تحليل النص عبر AI.', response.status === 429 || response.status >= 500);
   }
   return body;
+}
+
+export async function extractPropertyWithServerAI(text: string, timeoutMs = 30_000): Promise<ServerPropertyData> {
+  try {
+    return await requestExtraction(text, timeoutMs);
+  } catch (error) {
+    if (!(error instanceof AiExtractionRequestError) || !error.retryable) throw error;
+    return requestExtraction(text, 20_000);
+  }
 }
 
 export async function transcribeWithServerAI(audio: Blob, filename = 'recording.webm'): Promise<string> {

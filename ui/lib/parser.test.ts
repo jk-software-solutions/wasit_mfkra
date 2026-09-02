@@ -39,4 +39,31 @@ describe('parseListingText', () => {
     expect(parsed.priceAsk).toBeUndefined();
     expect(parsed.priceBid).toBeUndefined();
   });
+
+  it('keeps per-meter sale and bid rates separate from totals and extracts the map-ready land details', () => {
+    const parsed = parseListingText(`للبيع أرض سكنية في حي الملقا بمدينة الرياض.
+المساحة 400 م².
+على شارع شمالي 15 م.
+الأضلاع: 30 × 13 م.
+https://maps.google.com/?q=24.783001,46.573837
+السوم 10,000 ريال للمتر.
+البيع 12,000 ريال للمتر.
+https://wa.me/966505257656`);
+
+    expect(parsed.kind).toBe('offer');
+    expect(parsed.propertyType).toBe('land');
+    expect(parsed.category).toBe('residential');
+    expect(parsed.city).toBe('الرياض');
+    expect(parsed.district).toBe('الملقا');
+    expect(parsed.fields).toMatchObject({
+      area: 400,
+      streetWidth: 15,
+      frontages: 'شمالية',
+      lengths: '30×13',
+      meterPrice: 12_000,
+    });
+    expect(parsed.priceAsk).toBe(4_800_000);
+    expect(parsed.priceBid).toBe(4_000_000);
+    expect(parsed.contactNumber).toBe('966505257656');
+  });
 });
