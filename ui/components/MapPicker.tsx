@@ -22,6 +22,7 @@ export function MapPicker({ value, onChange, onDistrictFound, onCityFound, heigh
   const onChangeRef = useRef(onChange);
   const onDistrictFoundRef = useRef(onDistrictFound);
   const onCityFoundRef = useRef(onCityFound);
+  const lastReverseGeocodeRef = useRef('');
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -33,13 +34,13 @@ export function MapPicker({ value, onChange, onDistrictFound, onCityFound, heigh
   useEffect(() => { onChangeRef.current = onChange; onDistrictFoundRef.current = onDistrictFound; onCityFoundRef.current = onCityFound; }, [onChange, onDistrictFound, onCityFound]);
 
   async function reverseGeocode(point: LatLng) {
-    if (!onDistrictFoundRef.current) return;
+    if (!onDistrictFoundRef.current && !onCityFoundRef.current) return;
     try {
       const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.lat}&lon=${point.lng}&accept-language=ar&zoom=16`);
       const data = await response.json();
       const district = data?.address?.neighbourhood || data?.address?.suburb || data?.address?.quarter || data?.address?.city_district;
       const city = data?.address?.city || data?.address?.town || data?.address?.municipality || data?.address?.state_district;
-      if (district) onDistrictFoundRef.current(String(district).replace(/^حي\s+/, ''));
+      if (district) onDistrictFoundRef.current?.(String(district).replace(/^حي\s+/, ''));
       if (city) onCityFoundRef.current?.(canonicalCity(String(city)));
     } catch { /* Location remains usable without reverse geocoding. */ }
   }
@@ -83,6 +84,11 @@ export function MapPicker({ value, onChange, onDistrictFound, onCityFound, heigh
       } else markerRef.current.setLngLat([selectedLng, selectedLat]);
       map.flyTo({ center: [selectedLng, selectedLat], zoom: 15, essential: true });
       setHint('تم تحديد الموقع على الخريطة. يمكنك النقر للتعديل');
+      const reverseKey = `${selectedLat.toFixed(6)},${selectedLng.toFixed(6)}`;
+      if (lastReverseGeocodeRef.current !== reverseKey) {
+        lastReverseGeocodeRef.current = reverseKey;
+        void reverseGeocode({ lat: selectedLat, lng: selectedLng });
+      }
     })();
     return () => { cancelled = true; };
   }, [mapReady, selectedLat, selectedLng]);

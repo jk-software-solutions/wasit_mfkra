@@ -29,6 +29,11 @@ function scalarToNullableInteger(value: unknown): number | null {
   return numberValue === null ? null : Math.round(numberValue);
 }
 
+function monetaryValue(value: unknown): number | null {
+  const numberValue = scalarToNullableNumber(value);
+  return isPhoneLikeNumber(numberValue) ? null : numberValue;
+}
+
 function stringList(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
@@ -52,11 +57,11 @@ export function normalizePropertyData(input: unknown): PropertyData {
     streetWidth: scalarToNullableNumber(source.streetWidth),
     facade: scalarToNullableString(source.facade),
     facades: stringList(source.facades),
-    price: (() => { const value = scalarToNullableNumber(source.price); return isPhoneLikeNumber(value) ? null : value; })(),
-    priceBid: (() => { const value = scalarToNullableNumber(source.priceBid); return isPhoneLikeNumber(value) ? null : value; })(),
-    maximumBudget: scalarToNullableNumber(source.maximumBudget),
-    pricePerMeter: scalarToNullableNumber(source.pricePerMeter),
-    targetPricePerMeter: scalarToNullableNumber(source.targetPricePerMeter),
+    price: monetaryValue(source.price),
+    priceBid: monetaryValue(source.priceBid),
+    maximumBudget: monetaryValue(source.maximumBudget),
+    pricePerMeter: monetaryValue(source.pricePerMeter),
+    targetPricePerMeter: monetaryValue(source.targetPricePerMeter),
     bedrooms: scalarToNullableInteger(source.bedrooms),
     minimumBedrooms: scalarToNullableInteger(source.minimumBedrooms),
     bathrooms: scalarToNullableInteger(source.bathrooms),
@@ -80,7 +85,7 @@ export function normalizePropertyData(input: unknown): PropertyData {
     basementFloors: scalarToNullableInteger(source.basementFloors),
     parkingPerBasement: scalarToNullableInteger(source.parkingPerBasement),
     parkingTotal: scalarToNullableInteger(source.parkingTotal),
-    rentalOfferAmount: scalarToNullableNumber(source.rentalOfferAmount),
+    rentalOfferAmount: monetaryValue(source.rentalOfferAmount),
     occupancyStatus: scalarToNullableString(source.occupancyStatus),
     finishing: scalarToNullableString(source.finishing),
     conversionPotential: scalarToNullableString(source.conversionPotential),

@@ -195,7 +195,7 @@ export function QuickAddModal() {
         const aiDraft = await draftWithGoogleMapsPin(draftFromParsed(aiParsed, source, text, quickAddDefaultKind), text);
         setParsed(aiParsed);
         setDraft((current) => (JSON.stringify(current) === localSnapshot ? aiDraft : current));
-        toast.success('تم تحسين التحليل عبر AI.');
+        toast.success(serverData.analysisSource === 'local' ? 'تم التحليل محلياً. راجع البيانات قبل الحفظ.' : 'تم تحسين التحليل عبر AI.');
       } catch {
         if (analysisRunRef.current === runId) toast.info('اكتمل التحليل المحلي، وتعذر تحسينه عبر AI حالياً.');
       } finally {

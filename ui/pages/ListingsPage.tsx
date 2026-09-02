@@ -8,6 +8,7 @@ import { ListingCard } from '@/ui/components/ListingCard';
 import { cn } from '@/ui/lib/utils';
 import { analyzeListingSearch, matchesAiSearch, type ListingSearchFilters } from '@/ui/lib/ai-search';
 import { toast } from 'sonner';
+import { normalizeArabic } from '@/ui/lib/parser';
 
 export function ListingsPage({ kind }: { kind: ListingKind }) {
   const { listings } = useDB();
@@ -29,6 +30,7 @@ export function ListingsPage({ kind }: { kind: ListingKind }) {
 
   const filtered = useMemo(() => {
     const q = query.trim();
+    const normalizedQuery = normalizeArabic(q);
     return mine
       .filter((l) => activeTab === 'all' || l.status === activeTab)
       .filter((l) => !aiFilters || matchesAiSearch(l, aiFilters))
@@ -36,11 +38,9 @@ export function ListingsPage({ kind }: { kind: ListingKind }) {
         (l) =>
           Boolean(aiFilters) ||
           !q ||
-          l.title.includes(q) ||
-          l.district.includes(q) ||
-          l.city.includes(q) ||
-          (l.ownerName ?? '').includes(q) ||
-          (l.clientName ?? '').includes(q),
+          [l.title, l.district, l.city, l.ownerName, l.ownerPhone, l.clientName, l.clientPhone, l.notes, l.rawText, ...Object.values(l.fields)]
+            .filter(Boolean)
+            .some((value) => normalizeArabic(String(value)).includes(normalizedQuery)),
       );
   }, [mine, activeTab, aiFilters, query]);
 

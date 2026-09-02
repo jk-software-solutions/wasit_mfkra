@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import Image from 'next/image';
 import { AlertTriangle, Image as ImageIcon, MapPin, Star, Trash2, UploadCloud } from 'lucide-react';
 import type { InputSource, ListingKind, PriceMode, PropertyCategory, PropertyImage, PropertyType } from '@/ui/types';
-import { OFFER_STATUS_LABELS, PROPERTY_CATEGORY_LABELS, PROPERTY_TYPE_LABELS, REQUEST_STATUS_LABELS } from '@/ui/types';
-import { COMMON_FIELDS, REQUEST_FIELDS, TYPE_FIELDS, type FieldDef } from '@/ui/lib/fieldDefs';
+import { OFFER_STATUS_LABELS, PROPERTY_CATEGORY_LABELS, PROPERTY_TYPE_LABELS, PROPERTY_TYPE_ORDER, REQUEST_STATUS_LABELS } from '@/ui/types';
+import { COMMON_FIELDS, RENT_FIELDS, REQUEST_FIELDS, SALE_FIELDS, TYPE_FIELDS, type FieldDef } from '@/ui/lib/fieldDefs';
 import { landMeterFromTotal, landTotalFromMeter } from '@/ui/lib/parser';
 import { getProfile } from '@/ui/lib/db';
 import { formatInputNumber, parseInputNumber } from '@/ui/lib/format';
@@ -202,17 +202,23 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
   };
 
   const isRequest = draft.kind === 'request';
+  const isRent = draft.status === 'for_rent' || draft.status === 'rent';
 
   const fieldDefs = useMemo(() => {
-    const fields = isRequest
-      ? [...REQUEST_FIELDS, ...COMMON_FIELDS, ...TYPE_FIELDS[draft.propertyType]]
-      : [...COMMON_FIELDS, ...TYPE_FIELDS[draft.propertyType]];
+    const fields = [
+      ...(isRequest ? REQUEST_FIELDS : []),
+      ...COMMON_FIELDS,
+      ...TYPE_FIELDS[draft.propertyType],
+      ...(isRent ? RENT_FIELDS : !isRequest ? SALE_FIELDS : []),
+    ];
+    const rentHidden = ['age', 'meterPrice', 'builtUpArea', 'basementFloors', 'parkingPerBasement', 'parkingTotal', 'rentalOfferAmount', 'occupancyStatus', 'finishing', 'conversionPotential', 'transferTaxNote'];
     return fields.filter((f, index) => {
       if (fields.findIndex((candidate) => candidate.key === f.key) !== index || (f.childOf && !draft.fields[f.childOf])) return false;
       if ((draft.propertyType === 'land' || draft.propertyType === 'block') && ['bedrooms', 'bathrooms', 'age'].includes(f.key)) return false;
+      if (isRent && rentHidden.includes(f.key)) return false;
       return true;
     });
-  }, [draft.propertyType, draft.fields, isRequest]);
+  }, [draft.propertyType, draft.fields, isRequest, isRent]);
 
   const uploadImages = async (files: FileList | null) => {
     const selected = Array.from(files ?? []);
@@ -317,7 +323,9 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
       <div className="space-y-1.5">
         <span className="text-xs font-bold text-muted-foreground">نوع العقار</span>
         <div className="grid grid-cols-4 gap-1.5">
-          {(Object.entries(PROPERTY_TYPE_LABELS).filter(([value]) => value !== 'tower') as [PropertyType, string][]).map(([value, label]) => (
+          {PROPERTY_TYPE_ORDER.map((value) => {
+            const label = PROPERTY_TYPE_LABELS[value];
+            return (
             <button
               key={value}
               type="button"
@@ -331,7 +339,8 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
             >
               {label}
             </button>
-          ))}
+            );
+          })}
         </div>
       </div>
       {draft.propertyType === 'other' && (
@@ -380,7 +389,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
       <div className="grid grid-cols-2 gap-2.5">
         <label className="space-y-1.5 block">
           <span className="text-xs font-bold text-muted-foreground">
-            🏷️ {isRequest ? 'الميزانية القصوى' : 'سعر البيع / الحد'} {(draft.propertyType === 'land' || draft.propertyType === 'block') && !isRequest && <span className="text-[#c9972f]/80">(إجمالي الأرض)</span>}
+            🏷️ {isRequest ? (isRent ? 'ميزانية الإيجار' : 'الميزانية القصوى') : isRent ? 'قيمة الإيجار' : 'سعر البيع / الحد'} {(draft.propertyType === 'land' || draft.propertyType === 'block') && !isRequest && !isRent && <span className="text-[#c9972f]/80">(إجمالي الأرض)</span>}
           </span>
           <input
             type="text"
@@ -390,7 +399,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
             className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#c9972f]/60 nums-latin"
           />
         </label>
-        {!isRequest && <label className="space-y-1.5 block">
+        {!isRequest && !isRent && <label className="space-y-1.5 block">
           <span className="text-xs font-bold text-muted-foreground">💬 سعر السوم (قابل للتحديث)</span>
           <input
             type="text"
@@ -403,7 +412,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
       </div>
 
       {/* price mode + ambiguous toggle */}
-      {!isRequest && <div className="flex flex-wrap items-center gap-2">
+      {!isRequest && !isRent && <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-bold text-muted-foreground">السعر الأساسي المعروض:</span>
         {(['ask', 'bid'] as const).map((m) => (
           <button
@@ -430,7 +439,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
           </button>
         )}
       </div>}
-      {!isRequest && draft.priceAmbiguous && (
+      {!isRequest && !isRent && draft.priceAmbiguous && (
         <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
           لم يُحدد النص ما إذا كان السعر «سوم» أم «حد» — صُنّف افتراضياً كـ«{draft.priceMode === 'ask' ? 'حد' : 'سوم'}».
         </p>

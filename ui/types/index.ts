@@ -172,6 +172,7 @@ export interface Profile {
   city: string;
   referralCode: string;
   badgeLabel?: string;
+  adminPermissions?: Record<string, boolean>;
   defaultReminderDays: number;
   apiKeys: {
     mapbox?: string;
@@ -206,6 +207,8 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
   tower: 'برج',
   other: 'أخرى',
 };
+
+export const PROPERTY_TYPE_ORDER: PropertyType[] = ['villa', 'floor', 'apartment', 'land', 'block', 'building', 'rest_house', 'office', 'shop', 'farm', 'other'];
 
 export const PROPERTY_CATEGORY_LABELS: Record<PropertyCategory, string> = {
   residential: 'سكني',

@@ -137,6 +137,8 @@ function localFallback(text: string) {
     pricePerMeter: fields.meterPrice ?? null,
     priceType: parsed.priceAmbiguous ? "unknown" : parsed.priceMode === "bid" ? "negotiable" : "net",
     contactNumber: parsed.contactNumber ?? null,
+    ownerName: parsed.kind === "offer" ? parsed.contactName ?? null : null,
+    clientName: parsed.kind === "request" ? parsed.contactName ?? null : null,
     description: parsed.notes ?? text.trim(),
     lengths: fields.lengths ?? null,
     planNumber: fields.planNo ?? null,

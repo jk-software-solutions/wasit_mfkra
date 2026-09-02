@@ -31,6 +31,7 @@ export interface BackendUser {
   emailConfirmed: boolean;
   referralCode?: string;
   badgeLabel?: string;
+  adminPermissions?: Record<string, boolean>;
 }
 
 const emptyProfile: Profile = {
@@ -417,6 +418,7 @@ export function initializeDB(workspaceValue: unknown, user: BackendUser) {
       tier: user.role === 'admin' ? 'ذهبي 🥇' : user.role === 'support' ? 'دعم المنصة' : asString(profileValue.tier, 'وسيط نشط'),
       referralCode: user.referralCode || asString(profileValue.referralCode) || `BROKER-${user.id.slice(-4).toUpperCase()}`,
       badgeLabel: user.badgeLabel || asString(profileValue.badgeLabel),
+      adminPermissions: user.adminPermissions ?? {},
       defaultReminderDays: reminderDays(profileValue.defaultReminderDays),
       apiKeys: {},
     },

@@ -96,7 +96,7 @@ export function parseListingText(raw: string): ParsedListing {
   const contactNumber = extractSaudiPhone(flat);
 
   // ---- kind & status ----
-  const isRequest = /مطلوب|ابحث|ابغي|أبحث|محتاج|زبون\s+(?:يبي|يدور)|عميل\s+(?:يبي|يدور)|يبي|يدور/.test(flat);
+  const isRequest = /مطلوب|ابحث|ابغي|أبحث|محتاج|زبون\s+(?:يبي|يدور)|عميل\s+(?:يبي|يدور)|يبي|يدور|نبحث\s+عن/.test(flat);
   const kind: ListingKind = isRequest ? 'request' : 'offer';
   let status: string;
   if (isRequest) {
@@ -126,7 +126,7 @@ export function parseListingText(raw: string): ParsedListing {
   }
   confidence.push('تم التعرف على نوع العقار');
   const category: PropertyCategory | undefined = /تجاري/.test(flat) ? 'commercial' : /صناعي/.test(flat) ? 'industrial' : /زراعي/.test(flat) ? 'agricultural' : /سكني/.test(flat) ? 'residential' : undefined;
-  const offerCapacityMatch = flat.match(/(?:العرض\s+)?(مباشر|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط)/);
+  const offerCapacityMatch = flat.match(/(?:العرض\s+)?(مباشر(?:\s+المالك)?|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط)/);
   if (offerCapacityMatch) fields.offerCapacity = offerCapacityMatch[1];
 
   // ---- district: حي X ----
@@ -135,13 +135,23 @@ export function parseListingText(raw: string): ParsedListing {
   if (districtMatch) {
     district = districtMatch[1].trim();
     // stop at first known keyword boundary
-    const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر'];
+    const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر', 'شمال', 'جنوب', 'شرق', 'غرب', 'طريق'];
     for (const sw of stopWords) {
       const idx = district.indexOf(' ' + sw);
       if (idx > 0) district = district.slice(0, idx);
     }
     if (stopWords.includes(district)) district = '';
     if (district) confidence.push(`الحي: ${district}`);
+  }
+
+  const districtsLine = text.match(/الاحياء(?:\s+المستهدفه)?\s*[:：]?\s*([^\n]+)/);
+  const listedDistricts = districtsLine?.[1]
+    ?.split(/[•|،,؛]/)
+    .map((item) => item.replace(/^[\s*-]+/, '').trim())
+    .filter((item) => item && !/^يفضل|^يفضّل/.test(item)) ?? [];
+  if (listedDistricts.length) {
+    fields.preferredDistricts = listedDistricts.join('، ');
+    if (!district) district = listedDistricts[0];
   }
 
   // ---- city (common Saudi cities) ----
@@ -162,7 +172,8 @@ export function parseListingText(raw: string): ParsedListing {
   if (areaMatch) {
     const v = toMeasurement(areaMatch[1]);
     if (v && v < 10_000_000) {
-      fields.area = v;
+      if (isRequest && /فأكثر|فاكثر|او\s+اكثر|أو\s+أكثر|على\s+الأقل/.test(flat)) fields.areaMin = v;
+      else fields.area = v;
       confidence.push(`المساحة: ${v.toLocaleString('en-US')} م²`);
     }
   }
@@ -237,6 +248,9 @@ export function parseListingText(raw: string): ParsedListing {
   if (/تحويله?\s+الى\s+فندق|مقر\s+رئيسي/.test(flat)) fields.conversionPotential = 'يصلح للتحويل إلى فندق فاخر أو مقر رئيسي للشركات';
   if (/لا\s+يشترط\s+التصرفات\s+العقاريه/.test(flat)) fields.transferTaxNote = 'الإفراغ لا يشترط التصرفات العقارية';
 
+  const contactNameMatch = flat.match(/(?:جوال|جواله|هاتف|للتواصل)\s*[^\d]{0,8}\d[\d\s-]{8,14}\s+([\u0600-\u06FF][\u0600-\u06FF\s]{1,30})(?=\s|$)/);
+  const contactName = contactNameMatch?.[1]?.trim();
+
   // ---- price: explicit سوم / حد keywords, multiplier must be adjacent ----
   let priceBid: number | undefined;
   let priceAsk: number | undefined;
@@ -295,7 +309,12 @@ export function parseListingText(raw: string): ParsedListing {
     }
   }
 
-  return { kind, propertyType, category, status, district, city, priceBid, priceAsk, priceMode, priceAmbiguous, fields, contactNumber, notes: raw.trim(), confidence };
+  const notes = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .join('\n');
+  return { kind, propertyType, category, status, district, city, priceBid, priceAsk, priceMode, priceAmbiguous, fields, contactNumber, contactName, notes, confidence };
 }
 
 /** Bidirectional land price: meter price × area */

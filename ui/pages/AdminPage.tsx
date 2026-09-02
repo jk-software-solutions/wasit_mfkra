@@ -376,15 +376,15 @@ export function AdminPage() {
         </header>
 
         <div className="px-4 py-6 md:px-8">
-          {!data ? <LoadingState /> : renderPage(tab, data, query, setQuery, busyId, updateUser, { email: adminEmail, role: adminRole, permissions: adminPermissions, busy: adminBusy, setEmail: setAdminEmail, setRole: setAdminRole, setPermissions: setAdminPermissions, submit: addAdmin, open: (nextTab, nextQuery) => { setTab(nextTab); setQuery(nextQuery); } })}
+          {!data ? <LoadingState /> : renderPage(tab, data, query, setQuery, busyId, updateUser, profile.role === 'admin' || profile.adminPermissions?.notifications === true, { email: adminEmail, role: adminRole, permissions: adminPermissions, busy: adminBusy, setEmail: setAdminEmail, setRole: setAdminRole, setPermissions: setAdminPermissions, submit: addAdmin, open: (nextTab, nextQuery) => { setTab(nextTab); setQuery(nextQuery); } })}
         </div>
       </main>
     </div>
   );
 }
 
-function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (value: string) => void, busyId: string, updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean>; badgeLabel?: string | null }) => Promise<void>, adminTools: AdminTools) {
-  if (tab === 'dashboard') return <Dashboard data={data} />;
+function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (value: string) => void, busyId: string, updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean>; badgeLabel?: string | null }) => Promise<void>, canBroadcast: boolean, adminTools: AdminTools) {
+  if (tab === 'dashboard') return <Dashboard data={data} canBroadcast={canBroadcast} />;
   if (tab === 'users') return <UsersPage data={data} query={query} setQuery={setQuery} busyId={busyId} updateUser={updateUser} />;
   if (tab === 'properties') return <RecordsPage records={data.records} query={query} setQuery={setQuery} onOpenUser={(userId) => adminTools.open('users', userId)} />;
   if (tab === 'activity') return <ActivityPage users={data.users} />;
@@ -405,7 +405,7 @@ function renderPage(tab: AdminTab, data: Overview, query: string, setQuery: (val
   return <AdvancedPage />;
 }
 
-function Dashboard({ data }: { data: Overview }) {
+function Dashboard({ data, canBroadcast }: { data: Overview; canBroadcast: boolean }) {
   return (
     <div className="space-y-6">
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
@@ -419,12 +419,12 @@ function Dashboard({ data }: { data: Overview }) {
         <Panel title="ملخص الحالة" icon={<Gauge className="size-5" />}><div className="grid gap-3 sm:grid-cols-2"><MiniStat label="كل المستخدمين" value={data.stats.total_users ?? 0} /><MiniStat label="المستخدمون المفعلون" value={data.stats.enabled_users ?? 0} /><MiniStat label="كل السجلات" value={data.stats.total_records ?? 0} /><MiniStat label="سجلات نشطة" value={data.stats.active_records ?? 0} /><MiniStat label="في المحذوفات" value={data.stats.deleted_records ?? 0} /><MiniStat label="روابط فعالة" value={data.stats.active_shares ?? 0} /></div></Panel>
       </section>
       <section className="grid gap-6 xl:grid-cols-2"><Breakdown title="أنواع العقارات" rows={data.propertyTypes} /><Breakdown title="المدن الأكثر استخداما" rows={data.cities} /></section>
-      <BroadcastPanel />
+      <BroadcastPanel canBroadcast={canBroadcast} />
     </div>
   );
 }
 
-function BroadcastPanel() {
+function BroadcastPanel({ canBroadcast }: { canBroadcast: boolean }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
@@ -452,7 +452,7 @@ function BroadcastPanel() {
       <div className="grid gap-3 lg:grid-cols-[260px_1fr_auto]">
         <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="عنوان الإشعار" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
         <input value={body} onChange={(event) => setBody(event.target.value)} placeholder="نص الإعلان أو التهنئة" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
-        <button disabled={busy || !title.trim() || !body.trim()} onClick={() => void send()} className="rounded-2xl bg-sky-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">إرسال</button>
+        <button disabled={!canBroadcast || busy || !title.trim() || !body.trim()} onClick={() => void send()} className="rounded-2xl bg-sky-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">{canBroadcast ? 'إرسال' : 'يتطلب صلاحية الإشعارات'}</button>
       </div>
     </Panel>
   );
@@ -512,7 +512,7 @@ function BackupsPage({ backup }: { backup: Overview['backup'] }) {
   return <div className="grid gap-6 xl:grid-cols-2"><Panel title="حالة النسخ الاحتياطية" icon={<DatabaseBackup className="size-5" />}><div className={`rounded-3xl border p-6 ${tone}`}><p className="text-lg font-black">{backup.label}</p><p className="mt-2 text-sm leading-7">{backup.message}</p></div>{backup.runs.length ? <div className="mt-4 space-y-2">{backup.runs.map((run) => <div key={run.id} className="rounded-2xl bg-slate-50 p-3 text-sm font-bold text-slate-600"><b className={run.status === 'success' ? 'text-emerald-700' : run.status === 'failed' ? 'text-rose-700' : 'text-slate-950'}>{run.status}</b> · {run.provider || 'مزود غير محدد'} · {run.storage_region || 'منطقة غير محددة'}<span className="block text-xs text-slate-400">{fmtDateTime(run.started_at)}{run.finished_at ? ` · انتهت ${fmtDateTime(run.finished_at)}` : ''}</span>{run.artifact_path && <span className="block truncate text-xs text-slate-500">{run.artifact_path}</span>}{run.size_bytes ? <span className="block text-xs text-slate-500 nums-latin">{Math.round(run.size_bytes / 1024 / 1024)} MB</span> : null}</div>)}</div> : <EmptyText text="لا توجد سجلات نسخ احتياطي مسجلة في قاعدة البيانات بعد." />}</Panel><Panel title="ما يجب توثيقه قبل التجربة" icon={<LockKeyhole className="size-5" />}><ul className="space-y-3 text-sm font-bold text-slate-600"><li>تحديد مزود النسخ الاحتياطي ومكان التخزين.</li><li>تشغيل npm run backup على السيرفر أو عبر cron.</li><li>توضيح مدة الاحتفاظ وآلية الاستعادة.</li></ul></Panel></div>;
 }
 
-const permissionLabels: Record<string, string> = { users: 'المستخدمون', records: 'العروض والطلبات', shares: 'الروابط', analytics: 'التحليلات', backups: 'النسخ الاحتياطي' };
+const permissionLabels: Record<string, string> = { users: 'المستخدمون', records: 'العروض والطلبات', shares: 'الروابط', analytics: 'التحليلات', backups: 'النسخ الاحتياطي', notifications: 'الإشعارات' };
 
 function RolesPage({ users, updateUser, tools }: { users: AdminUser[]; updateUser: (id: string, patch: { isActive?: boolean; role?: AdminRole; permissions?: Record<string, boolean> }) => Promise<void>; tools: AdminTools }) {
   const admins = users.filter((user) => user.role === 'admin').length;

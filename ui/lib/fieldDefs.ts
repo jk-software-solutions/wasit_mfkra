@@ -32,6 +32,14 @@ export const REQUEST_FIELDS: FieldDef[] = [
   { key: 'technicalRequirements', label: 'المواصفات الفنية المطلوبة', input: 'text' },
 ];
 
+export const RENT_FIELDS: FieldDef[] = [
+  { key: 'rentalDuration', label: 'مدة الإيجار', input: 'text', placeholder: 'مثال: سنوي أو شهري' },
+];
+
+export const SALE_FIELDS: FieldDef[] = [
+  { key: 'annualIncome', label: 'الدخل السنوي', input: 'number', unit: 'ر.س' },
+];
+
 const LAND: FieldDef[] = [
   { key: 'area', label: 'المساحة', input: 'number', unit: 'م²' },
   { key: 'meterPrice', label: 'سعر المتر', input: 'number', unit: 'ر.س' },

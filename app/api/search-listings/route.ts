@@ -17,6 +17,8 @@ const filtersSchema = z.object({
   minPrice: z.number().nonnegative().nullable(),
   maxPrice: z.number().nonnegative().nullable(),
   streetWidth: z.number().nonnegative().nullable(),
+  facades: z.array(z.string()),
+  keywords: z.array(z.string()),
   transaction: z.enum(['sale', 'rent', 'buy', 'rent_request']).nullable(),
 });
 
@@ -30,15 +32,20 @@ const responseSchema = {
     minArea: { type: ['number', 'null'] }, maxArea: { type: ['number', 'null'] },
     minPrice: { type: ['number', 'null'] }, maxPrice: { type: ['number', 'null'] },
     streetWidth: { type: ['number', 'null'] },
+    facades: { type: 'array', items: { type: 'string' } },
+    keywords: { type: 'array', items: { type: 'string' }, description: 'Free-text terms to search across title, fields, notes, and original message.' },
     transaction: { type: ['string', 'null'], enum: ['sale', 'rent', 'buy', 'rent_request', null] },
   },
-  required: ['propertyType', 'city', 'districts', 'minArea', 'maxArea', 'minPrice', 'maxPrice', 'streetWidth', 'transaction'],
+  required: ['propertyType', 'city', 'districts', 'minArea', 'maxArea', 'minPrice', 'maxPrice', 'streetWidth', 'facades', 'keywords', 'transaction'],
 } as const;
 
 function localSearchFallback(query: string) {
   const normalized = normalizeArabic(query);
   const street = normalized.match(/(?:عرض\s*الشارع|شارع)\s*(\d{1,3})/);
-  return { propertyType: null, city: null, districts: [], minArea: null, maxArea: null, minPrice: null, maxPrice: null, streetWidth: street ? Number(street[1]) : null, transaction: null };
+  const facades = ['شماليه', 'جنوبيه', 'شرقيه', 'غربيه'].filter((direction) => normalized.includes(direction));
+  const hasStructuredFilter = Boolean(street || facades.length);
+  const keywords = hasStructuredFilter ? [] : normalized.split(/\s+/).filter((word) => word.length > 1);
+  return { propertyType: null, city: null, districts: [], minArea: null, maxArea: null, minPrice: null, maxPrice: null, streetWidth: street ? Number(street[1]) : null, facades, keywords, transaction: null };
 }
 
 export async function POST(request: Request) {

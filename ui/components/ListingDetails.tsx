@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import {
   Share2,
@@ -37,7 +37,23 @@ export function ListingDetails() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [lightboxListingId, setLightboxListingId] = useState<string | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setLightboxIndex(null);
+        setLightboxListingId(null);
+        touchStartXRef.current = null;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [lightboxIndex]);
 
   // always read the freshest version from the store
   const listing = listings.find((l) => l.id === viewingListing?.id) ?? null;
@@ -57,6 +73,15 @@ export function ListingDetails() {
   const listingActivity = activity.filter((a) => a.listingId === listing.id).slice(0, 10);
   const headline = listing.priceMode === 'bid' ? listing.priceBid : listing.priceAsk;
   const mainImage = listing.images.find((image) => image.main) ?? listing.images[0];
+  const openLightbox = (index: number) => {
+    setLightboxListingId(listing.id);
+    setLightboxIndex(index);
+  };
+  const closeLightbox = () => {
+    setLightboxIndex(null);
+    setLightboxListingId(null);
+    touchStartXRef.current = null;
+  };
 
   const fieldRows = TYPE_FIELDS[listing.propertyType]
     .filter((f) => listing.fields[f.key] !== undefined && listing.fields[f.key] !== '' && listing.fields[f.key] !== false)
@@ -93,14 +118,14 @@ export function ListingDetails() {
             {mainImage && (
               <section className="space-y-2">
                 <div className="relative aspect-[16/9] overflow-hidden rounded-2xl border border-border bg-secondary/40">
-                  <button type="button" onClick={() => setLightboxIndex(Math.max(0, listing.images.findIndex((image) => image.id === mainImage.id)))} className="absolute inset-0 cursor-zoom-in" aria-label="تكبير الصورة">
+                  <button type="button" onClick={() => openLightbox(Math.max(0, listing.images.findIndex((image) => image.id === mainImage.id)))} className="absolute inset-0 cursor-zoom-in" aria-label="تكبير الصورة">
                     <Image src={mainImage.url} alt={mainImage.name} fill sizes="(min-width: 640px) 32rem, 100vw" unoptimized className="object-cover" />
                   </button>
                 </div>
                 {listing.images.length > 1 && (
                   <div className="grid grid-cols-4 gap-2">
                     {listing.images.map((image) => (
-                      <button type="button" key={image.id} onClick={() => setLightboxIndex(listing.images.findIndex((item) => item.id === image.id))} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-secondary/40" aria-label={`عرض ${image.name}`}>
+                      <button type="button" key={image.id} onClick={() => openLightbox(listing.images.findIndex((item) => item.id === image.id))} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-secondary/40" aria-label={`عرض ${image.name}`}>
                         <Image src={image.url} alt={image.name} fill sizes="6rem" unoptimized className="object-cover" />
                       </button>
                     ))}
@@ -328,27 +353,29 @@ export function ListingDetails() {
           </div>
         </SheetContent>
       </Sheet>
-      {lightboxIndex !== null && listing.images[lightboxIndex] && (
+      {lightboxListingId === listing.id && lightboxIndex !== null && listing.images[lightboxIndex] && (
         <div
           className="fixed inset-0 z-[70] grid place-items-center bg-black/85 p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="معاينة الصور"
-          onTouchStart={(event) => setTouchStartX(event.changedTouches[0]?.clientX ?? null)}
+          onClick={closeLightbox}
+          onTouchStart={(event) => { touchStartXRef.current = event.changedTouches[0]?.clientX ?? null; }}
           onTouchEnd={(event) => {
             const endX = event.changedTouches[0]?.clientX ?? null;
-            if (touchStartX !== null && endX !== null && Math.abs(endX - touchStartX) > 40) {
-              setLightboxIndex((current) => current === null ? null : endX < touchStartX ? (current + 1) % listing.images.length : (current - 1 + listing.images.length) % listing.images.length);
+            const startX = touchStartXRef.current;
+            if (startX !== null && endX !== null && Math.abs(endX - startX) > 40) {
+              setLightboxIndex((current) => current === null ? null : endX < startX ? (current + 1) % listing.images.length : (current - 1 + listing.images.length) % listing.images.length);
             }
-            setTouchStartX(null);
+            touchStartXRef.current = null;
           }}
         >
-          <button type="button" onClick={() => setLightboxIndex(null)} className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
+          <button type="button" onClick={closeLightbox} className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
           {listing.images.length > 1 && <>
-            <button type="button" onClick={() => setLightboxIndex((lightboxIndex - 1 + listing.images.length) % listing.images.length)} className="absolute left-3 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="الصورة السابقة"><ChevronLeft className="size-6" /></button>
-            <button type="button" onClick={() => setLightboxIndex((lightboxIndex + 1) % listing.images.length)} className="absolute right-3 top-1/2 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white sm:right-5" aria-label="الصورة التالية"><ChevronRight className="size-6" /></button>
+            <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + listing.images.length) % listing.images.length); }} className="absolute left-3 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="الصورة السابقة"><ChevronLeft className="size-6" /></button>
+            <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % listing.images.length); }} className="absolute right-3 top-1/2 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white sm:right-5" aria-label="الصورة التالية"><ChevronRight className="size-6" /></button>
           </>}
-          <div className="relative h-[calc(100vh-2rem)] max-h-[90vh] w-full max-w-6xl">
+          <div className="relative h-[calc(100vh-2rem)] max-h-[90vh] w-full max-w-6xl" onClick={(event) => event.stopPropagation()}>
             <Image src={listing.images[lightboxIndex].url} alt="صورة العقار المكبرة" fill sizes="100vw" unoptimized className="object-contain" />
           </div>
         </div>
