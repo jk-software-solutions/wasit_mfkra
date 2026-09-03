@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { hashToken } from "@/lib/app-auth";
 import { getDb } from "@/lib/db";
 import { logAppEvent } from "@/lib/events";
+import { canonicalSaudiCity } from "@/lib/saudi-locations";
 import { type PublicShareSnapshot } from "@/lib/share-snapshots";
 
 type SharePageProps = {
@@ -63,6 +64,7 @@ export default async function SharePage({ params }: SharePageProps) {
   }
 
   const snapshot = row.snapshot as PublicShareSnapshot;
+  const city = canonicalSaudiCity(snapshot.city);
   await logAppEvent({ userId: String(row.user_id), type: "share_view", entityType: "share", entityId: String(row.id), metadata: { recordId: row.record_id } });
   const amount = formatMoney(snapshot.price ?? snapshot.budget);
   const hasLocation = Number.isFinite(snapshot.lat) && Number.isFinite(snapshot.lng);
@@ -80,7 +82,7 @@ export default async function SharePage({ params }: SharePageProps) {
         </header>
 
         <section className="grid gap-3 md:grid-cols-2">
-          <Detail label="المدينة" value={snapshot.city} />
+          <Detail label="المدينة" value={city} />
           <Detail label="الحي" value={snapshot.district} />
           <Detail label="نوع العقار" value={snapshot.propertyType} />
           <Detail label="نوع العملية" value={snapshot.transaction} />

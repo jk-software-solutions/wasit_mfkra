@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { revokePublicSharesForRecord } from '@/ui/lib/public-share';
+import { canonicalSaudiCity } from '@/lib/saudi-locations';
 import type {
   ActivityLog,
   ActivityType,
@@ -180,7 +181,7 @@ function listingFromBackend(rawValue: unknown, clientValue?: unknown): Listing {
     propertyType: propertyTypeFromBackend(raw.propertyType),
     category: categoryFromBackend(raw.category),
     title: asString(raw.title, kind === 'offer' ? 'عرض عقاري' : 'طلب عقاري'),
-    city: asString(raw.city, 'الرياض'),
+    city: canonicalSaudiCity(asString(raw.city, 'الرياض')) || 'الرياض',
     district: asString(raw.district),
     priceAsk: asNumber(raw.price) ?? (kind === 'request' ? asNumber(raw.budget) : undefined),
     priceBid: asNumber(raw.askingPrice),
@@ -232,7 +233,7 @@ function listingToBackend(listing: Listing, previousValue: unknown): JsonRecord 
     category: listing.category ?? '',
     transaction: listing.kind === 'offer' ? (listing.status === 'for_rent' ? 'إيجار' : 'بيع') : listing.status === 'rent' ? 'طلب إيجار' : 'شراء',
     status: backendStatus(listing),
-    city: listing.city,
+    city: canonicalSaudiCity(listing.city) || 'الرياض',
     district: listing.district,
     area: asNumber(fields.area) ?? null,
     price: listing.priceAsk ?? null,

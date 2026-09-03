@@ -3,7 +3,7 @@ import Image from 'next/image';
 import { AlertTriangle, Image as ImageIcon, MapPin, Star, Trash2, UploadCloud } from 'lucide-react';
 import type { InputSource, ListingKind, PriceMode, PropertyCategory, PropertyImage, PropertyType } from '@/ui/types';
 import { OFFER_STATUS_LABELS, PROPERTY_CATEGORY_LABELS, PROPERTY_TYPE_LABELS, PROPERTY_TYPE_ORDER, REQUEST_STATUS_LABELS } from '@/ui/types';
-import { COMMON_FIELDS, RENT_FIELDS, REQUEST_FIELDS, SALE_FIELDS, TYPE_FIELDS, type FieldDef } from '@/ui/lib/fieldDefs';
+import { COMMON_FIELDS, RENT_FIELDS, SALE_FIELDS, TYPE_FIELDS, type FieldDef } from '@/ui/lib/fieldDefs';
 import { landMeterFromTotal, landTotalFromMeter } from '@/ui/lib/parser';
 import { getProfile } from '@/ui/lib/db';
 import { formatInputNumber, parseInputNumber } from '@/ui/lib/format';
@@ -152,7 +152,8 @@ function FieldInput({
 
 export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: Draft) => void }) {
   const [uploadingImages, setUploadingImages] = useState(false);
-  const isLandLike = draft.propertyType === 'land' || draft.propertyType === 'block';
+  const isRequest = draft.kind === 'request';
+  const isRent = draft.status === 'for_rent' || draft.status === 'rent';
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     const next = { ...draft, [key]: value };
@@ -165,7 +166,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
   const setField = (key: string, value: string | number | boolean | undefined) => {
     const fields = { ...draft.fields, [key]: value };
     const next = { ...draft, fields };
-    if (isLandLike && (key === 'meterPrice' || key === 'area')) {
+    if (!isRent && (key === 'meterPrice' || key === 'area')) {
       const area = typeof fields.area === 'number' ? fields.area : undefined;
       const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
       if (area && meterPrice) {
@@ -185,7 +186,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
 
   const setPriceAsk = (v?: number) => {
     const next = { ...draft, priceAsk: v };
-    if (isLandLike && v && draft.fields.area) {
+    if (!isRent && v && draft.fields.area) {
       const mp = landMeterFromTotal(v, draft.fields.area as number);
       if (mp) next.fields = { ...next.fields, meterPrice: mp };
     }
@@ -194,31 +195,27 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
 
   const setPriceBid = (v?: number) => {
     const next = { ...draft, priceBid: v };
-    if (isLandLike && draft.priceAsk === undefined && v && draft.fields.area) {
+    if (!isRent && draft.priceAsk === undefined && v && draft.fields.area) {
       const mp = landMeterFromTotal(v, draft.fields.area as number);
       if (mp) next.fields = { ...next.fields, meterPrice: mp };
     }
     onChange(next);
   };
 
-  const isRequest = draft.kind === 'request';
-  const isRent = draft.status === 'for_rent' || draft.status === 'rent';
-
   const fieldDefs = useMemo(() => {
     const fields = [
-      ...(isRequest ? REQUEST_FIELDS : []),
       ...COMMON_FIELDS,
       ...TYPE_FIELDS[draft.propertyType],
-      ...(isRent ? RENT_FIELDS : !isRequest ? SALE_FIELDS : []),
+      ...(isRent ? RENT_FIELDS : SALE_FIELDS),
     ];
-    const rentHidden = ['age', 'meterPrice', 'builtUpArea', 'basementFloors', 'parkingPerBasement', 'parkingTotal', 'rentalOfferAmount', 'occupancyStatus', 'finishing', 'conversionPotential', 'transferTaxNote'];
+    const rentHidden = ['age', 'streetWidth'];
     return fields.filter((f, index) => {
       if (fields.findIndex((candidate) => candidate.key === f.key) !== index || (f.childOf && !draft.fields[f.childOf])) return false;
       if ((draft.propertyType === 'land' || draft.propertyType === 'block') && ['bedrooms', 'bathrooms', 'age'].includes(f.key)) return false;
       if (isRent && rentHidden.includes(f.key)) return false;
       return true;
     });
-  }, [draft.propertyType, draft.fields, isRequest, isRent]);
+  }, [draft.propertyType, draft.fields, isRent]);
 
   const uploadImages = async (files: FileList | null) => {
     const selected = Array.from(files ?? []);
@@ -367,11 +364,11 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
           />
         </label>
         <label className="space-y-1.5 block">
-          <span className="text-xs font-bold text-muted-foreground">المدينة</span>
+          <span className="text-xs font-bold text-muted-foreground">المدينة (تُحدد من الخريطة)</span>
           <input
             value={draft.city}
-            onChange={(e) => set('city', e.target.value)}
-            className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#c9972f]/60"
+            readOnly
+            className="w-full cursor-not-allowed bg-secondary/35 border border-border rounded-xl px-3 py-2.5 text-sm text-muted-foreground outline-none"
           />
         </label>
         <label className="space-y-1.5 block">
@@ -389,7 +386,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
       <div className="grid grid-cols-2 gap-2.5">
         <label className="space-y-1.5 block">
           <span className="text-xs font-bold text-muted-foreground">
-            🏷️ {isRequest ? (isRent ? 'ميزانية الإيجار' : 'الميزانية القصوى') : isRent ? 'قيمة الإيجار' : 'سعر البيع / الحد'} {(draft.propertyType === 'land' || draft.propertyType === 'block') && !isRequest && !isRent && <span className="text-[#c9972f]/80">(إجمالي الأرض)</span>}
+            🏷️ {isRent ? (isRequest ? 'ميزانية الإيجار' : 'قيمة الإيجار') : isRequest ? 'الميزانية / الحد' : 'سعر البيع / الحد'} {(draft.propertyType === 'land' || draft.propertyType === 'block') && !isRent && <span className="text-[#c9972f]/80">(إجمالي الأرض)</span>}
           </span>
           <input
             type="text"
@@ -399,7 +396,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
             className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#c9972f]/60 nums-latin"
           />
         </label>
-        {!isRequest && !isRent && <label className="space-y-1.5 block">
+        {!isRent && <label className="space-y-1.5 block">
           <span className="text-xs font-bold text-muted-foreground">💬 سعر السوم (قابل للتحديث)</span>
           <input
             type="text"
@@ -412,7 +409,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
       </div>
 
       {/* price mode + ambiguous toggle */}
-      {!isRequest && !isRent && <div className="flex flex-wrap items-center gap-2">
+      {!isRent && <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-bold text-muted-foreground">السعر الأساسي المعروض:</span>
         {(['ask', 'bid'] as const).map((m) => (
           <button
@@ -439,7 +436,7 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
           </button>
         )}
       </div>}
-      {!isRequest && !isRent && draft.priceAmbiguous && (
+      {!isRent && draft.priceAmbiguous && (
         <p className="text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
           لم يُحدد النص ما إذا كان السعر «سوم» أم «حد» — صُنّف افتراضياً كـ«{draft.priceMode === 'ask' ? 'حد' : 'سوم'}».
         </p>
@@ -487,12 +484,17 @@ export function DraftEditor({ draft, onChange }: { draft: Draft; onChange: (d: D
 
       <label className="space-y-1.5 block">
         <span className="text-xs font-bold text-muted-foreground">صفة العرض</span>
-        <input
+        <select
           value={String(draft.fields.offerCapacity ?? '')}
           onChange={(event) => setField('offerCapacity', event.target.value || undefined)}
-          placeholder="مثال: مباشر، مع المالك، مع الوكيل"
           className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-[#c9972f]/60"
-        />
+        >
+          <option value="">اختر الصفة</option>
+          <option value="مباشر">مباشر</option>
+          <option value="مع المالك">مع المالك</option>
+          <option value="مع الوكيل">مع الوكيل</option>
+          <option value="مع المباشر">مع المباشر</option>
+        </select>
       </label>
 
       {/* contact */}

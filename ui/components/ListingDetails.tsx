@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import {
   Share2,
@@ -20,7 +21,7 @@ import {
 import { useApp } from '@/ui/context/AppContext';
 import { db, isOverdue, useDB } from '@/ui/lib/db';
 import { ARCHIVE_REASON_LABELS, PROPERTY_CATEGORY_LABELS, PROPERTY_TYPE_LABELS, statusLabel } from '@/ui/types';
-import { TYPE_FIELDS } from '@/ui/lib/fieldDefs';
+import { COMMON_FIELDS, RENT_FIELDS, SALE_FIELDS, TYPE_FIELDS } from '@/ui/lib/fieldDefs';
 import { fmtDate, fmtDateTime, fmtMoney, timeAgo, waLink } from '@/ui/lib/format';
 import { buildRefreshMessage } from '@/ui/lib/share';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/ui/components/ui/sheet';
@@ -83,7 +84,12 @@ export function ListingDetails() {
     touchStartXRef.current = null;
   };
 
-  const fieldRows = TYPE_FIELDS[listing.propertyType]
+  const listingIsRent = listing.status === 'for_rent' || listing.status === 'rent';
+  const detailDefs = [...COMMON_FIELDS, ...TYPE_FIELDS[listing.propertyType], ...(listingIsRent ? RENT_FIELDS : SALE_FIELDS)]
+    .filter((field, index, fields) => fields.findIndex((candidate) => candidate.key === field.key) === index)
+    .filter((field) => !(listingIsRent && ['age', 'streetWidth'].includes(field.key)))
+    .filter((field) => !(['land', 'block'].includes(listing.propertyType) && ['bedrooms', 'bathrooms', 'age'].includes(field.key)));
+  const fieldRows = detailDefs
     .filter((f) => listing.fields[f.key] !== undefined && listing.fields[f.key] !== '' && listing.fields[f.key] !== false)
     .map((f) => ({
       label: f.label,
@@ -353,13 +359,13 @@ export function ListingDetails() {
           </div>
         </SheetContent>
       </Sheet>
-      {lightboxListingId === listing.id && lightboxIndex !== null && listing.images[lightboxIndex] && (
+      {typeof document !== 'undefined' && lightboxListingId === listing.id && lightboxIndex !== null && listing.images[lightboxIndex] && createPortal(
         <div
           className="fixed inset-0 z-[70] grid place-items-center bg-black/85 p-2 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="معاينة الصور"
-          onClick={closeLightbox}
+          onClick={(event) => { if (event.target === event.currentTarget) closeLightbox(); }}
           onTouchStart={(event) => { touchStartXRef.current = event.changedTouches[0]?.clientX ?? null; }}
           onTouchEnd={(event) => {
             const endX = event.changedTouches[0]?.clientX ?? null;
@@ -370,15 +376,16 @@ export function ListingDetails() {
             touchStartXRef.current = null;
           }}
         >
-          <button type="button" onClick={closeLightbox} className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
+          <button type="button" onClick={(event) => { event.stopPropagation(); closeLightbox(); }} className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
           {listing.images.length > 1 && <>
             <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + listing.images.length) % listing.images.length); }} className="absolute left-3 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="الصورة السابقة"><ChevronLeft className="size-6" /></button>
             <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % listing.images.length); }} className="absolute right-3 top-1/2 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white sm:right-5" aria-label="الصورة التالية"><ChevronRight className="size-6" /></button>
           </>}
-          <div className="relative h-[calc(100vh-2rem)] max-h-[90vh] w-full max-w-6xl" onClick={(event) => event.stopPropagation()}>
+          <div className="relative h-[calc(100vh-2rem)] max-h-[90vh] w-full max-w-6xl" onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onTouchEnd={(event) => event.stopPropagation()}>
             <Image src={listing.images[lightboxIndex].url} alt="صورة العقار المكبرة" fill sizes="100vw" unoptimized className="object-contain" />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <ShareDialog listing={listing} open={shareOpen} onOpenChange={setShareOpen} />

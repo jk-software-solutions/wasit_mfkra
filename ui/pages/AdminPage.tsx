@@ -283,7 +283,7 @@ export function AdminPage() {
   const [query, setQuery] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
   const [adminRole, setAdminRole] = useState<'admin' | 'support'>('support');
-  const [adminPermissions, setAdminPermissions] = useState<Record<string, boolean>>({ users: true, records: true, shares: true, analytics: true });
+  const [adminPermissions, setAdminPermissions] = useState<Record<string, boolean>>({ users: true, records: true, shares: true, analytics: true, notifications: true });
   const [adminBusy, setAdminBusy] = useState(false);
 
   useEffect(() => {
@@ -376,7 +376,7 @@ export function AdminPage() {
         </header>
 
         <div className="px-4 py-6 md:px-8">
-          {!data ? <LoadingState /> : renderPage(tab, data, query, setQuery, busyId, updateUser, profile.role === 'admin' || profile.adminPermissions?.notifications === true, { email: adminEmail, role: adminRole, permissions: adminPermissions, busy: adminBusy, setEmail: setAdminEmail, setRole: setAdminRole, setPermissions: setAdminPermissions, submit: addAdmin, open: (nextTab, nextQuery) => { setTab(nextTab); setQuery(nextQuery); } })}
+          {!data ? <LoadingState /> : renderPage(tab, data, query, setQuery, busyId, updateUser, profile.role === 'admin' || (profile.role === 'support' && profile.adminPermissions?.notifications !== false), { email: adminEmail, role: adminRole, permissions: adminPermissions, busy: adminBusy, setEmail: setAdminEmail, setRole: setAdminRole, setPermissions: setAdminPermissions, submit: addAdmin, open: (nextTab, nextQuery) => { setTab(nextTab); setQuery(nextQuery); } })}
         </div>
       </main>
     </div>
@@ -452,7 +452,7 @@ function BroadcastPanel({ canBroadcast }: { canBroadcast: boolean }) {
       <div className="grid gap-3 lg:grid-cols-[260px_1fr_auto]">
         <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="عنوان الإشعار" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
         <input value={body} onChange={(event) => setBody(event.target.value)} placeholder="نص الإعلان أو التهنئة" className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold outline-none focus:border-sky-500" />
-        <button disabled={!canBroadcast || busy || !title.trim() || !body.trim()} onClick={() => void send()} className="rounded-2xl bg-sky-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">{canBroadcast ? 'إرسال' : 'يتطلب صلاحية الإشعارات'}</button>
+        <button disabled={!canBroadcast || busy || !title.trim() || !body.trim()} onClick={() => void send()} className="rounded-2xl bg-sky-600 px-5 py-3 text-sm font-black text-white disabled:opacity-50">{busy ? 'جارٍ الإرسال...' : canBroadcast ? 'إرسال للوسطاء' : 'صلاحية الإدارة مطلوبة'}</button>
       </div>
     </Panel>
   );

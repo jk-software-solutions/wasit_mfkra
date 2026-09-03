@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Crosshair, Loader2, Search } from 'lucide-react';
 import { configureMapLibre } from '@/lib/maplibre-config';
 import { rasterMapStyle } from '@/lib/map-style';
+import { cityFromReverseAddress } from '@/lib/saudi-locations';
 
 export interface LatLng { lat: number; lng: number }
 
@@ -39,9 +40,9 @@ export function MapPicker({ value, onChange, onDistrictFound, onCityFound, heigh
       const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${point.lat}&lon=${point.lng}&accept-language=ar&zoom=16`);
       const data = await response.json();
       const district = data?.address?.neighbourhood || data?.address?.suburb || data?.address?.quarter || data?.address?.city_district;
-      const city = data?.address?.city || data?.address?.town || data?.address?.municipality || data?.address?.state_district;
+      const city = cityFromReverseAddress(data?.address);
       if (district) onDistrictFoundRef.current?.(String(district).replace(/^حي\s+/, ''));
-      if (city) onCityFoundRef.current?.(canonicalCity(String(city)));
+      if (city) onCityFoundRef.current?.(city);
     } catch { /* Location remains usable without reverse geocoding. */ }
   }
 
@@ -129,10 +130,4 @@ export function MapPicker({ value, onChange, onDistrictFound, onCityFound, heigh
       <p className="text-[11px] text-muted-foreground">{hint}</p>
     </div>
   );
-}
-
-function canonicalCity(value: string): string {
-  const normalized = value.replace(/^محافظة\s+/, '').replace(/^مدينة\s+/, '').trim();
-  const aliases: Record<string, string> = { الرياض: 'الرياض', رِيَاض: 'الرياض', جده: 'جدة', جدة: 'جدة', مكه: 'مكة', مكة: 'مكة', المدينه: 'المدينة المنورة', المدينة: 'المدينة المنورة', بريده: 'بريدة', بريدة: 'بريدة' };
-  return aliases[normalized] ?? normalized;
 }

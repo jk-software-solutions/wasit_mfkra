@@ -271,7 +271,12 @@ export async function GET(request: Request) {
           cross join lateral jsonb_array_elements(coalesce(state->'records', '[]'::jsonb)) as record(value)
           where coalesce(record.value->>'deletedAt', '') = ''
         )
-        select coalesce(nullif(record->>'city', ''), 'غير محدد') as label, count(*)::int as count
+        select case
+          when regexp_replace(lower(coalesce(record->>'city', '')), '[ًٌٍَُِْـ[:space:]]', '', 'g') in (
+            'الرياض', 'منطقةالرياض', 'riyadh', 'riyadhcity', 'riyadhmunicipality', 'riyadhregion', 'riyadhprovince', 'الدرعية', 'الدرعيه', 'diriyah', 'addiriyah', 'بلديةالمعذر', 'المعذر'
+          ) then 'الرياض'
+          else coalesce(nullif(record->>'city', ''), 'غير محدد')
+        end as label, count(*)::int as count
         from records
         group by 1
         order by count desc, label asc

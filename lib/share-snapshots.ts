@@ -1,4 +1,5 @@
 import "server-only";
+import { canonicalSaudiCity } from '@/lib/saudi-locations';
 
 export type ShareRecordInput = {
   id: string;
@@ -72,7 +73,7 @@ export function buildPublicShareSnapshot(record: ShareRecordInput, options: Shar
     status: statusLabels[record.status] ?? record.status,
     propertyType: record.propertyType,
     transaction: record.transaction,
-    city: record.city,
+    city: canonicalSaudiCity(record.city),
     district: record.district,
     price: options.includePrice ? record.price : undefined,
     askingPrice: options.includeAskingPrice ? record.askingPrice : undefined,

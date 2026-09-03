@@ -15,7 +15,7 @@ export const runtime = 'nodejs';
 export async function POST(request: Request) {
   const { user, response } = await requireAuthenticatedRequest();
   if (response || !user) return response;
-  if (user.role !== 'admin' && !(user.role === 'support' && user.adminPermissions?.notifications === true)) return NextResponse.json({ error: 'غير مصرح بإرسال الإشعارات لهذا الدور.' }, { status: 403 });
+  if (user.role !== 'admin' && !(user.role === 'support' && user.adminPermissions?.notifications !== false)) return NextResponse.json({ error: 'غير مصرح بإرسال الإشعارات لهذا الدور.' }, { status: 403 });
 
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'بيانات الإشعار غير صحيحة.' }, { status: 400 });
