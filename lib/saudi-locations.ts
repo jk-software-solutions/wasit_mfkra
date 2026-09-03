@@ -1,7 +1,7 @@
 type ReverseAddress = Record<string, unknown>;
 
 const riyadhMetroAliases = new Set([
-  'الرياض', 'منطقة الرياض', 'الريـاض', 'riyadh', 'riyadh city', 'riyadh municipality', 'riyadh region', 'riyadh province',
+  'الرياض', 'االرياض', 'منطقة الرياض', 'الريـاض', 'riyadh', 'riyadh city', 'riyadh municipality', 'riyadh region', 'riyadh province',
   'الدرعية', 'الدرعيه', 'diriyah', 'ad diriyah',
   'بلدية المعذر', 'المعذر', 'al maather', 'al maathar',
   'بلدية الشمال', 'الشمال',

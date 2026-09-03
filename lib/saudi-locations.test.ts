@@ -6,6 +6,7 @@ describe('Saudi city normalization', () => {
     expect(canonicalSaudiCity('بلدية المعذر')).toBe('الرياض');
     expect(canonicalSaudiCity('الدرعية')).toBe('الرياض');
     expect(canonicalSaudiCity('Riyadh')).toBe('الرياض');
+    expect(canonicalSaudiCity('االرياض')).toBe('الرياض');
     expect(canonicalSaudiCity('Riyadh Region')).toBe('الرياض');
   });
 
