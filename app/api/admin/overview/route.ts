@@ -273,7 +273,7 @@ export async function GET(request: Request) {
         )
         select case
           when regexp_replace(lower(coalesce(record->>'city', '')), '[ًٌٍَُِْـ[:space:]]', '', 'g') in (
-            'الرياض', 'منطقةالرياض', 'riyadh', 'riyadhcity', 'riyadhmunicipality', 'riyadhregion', 'riyadhprovince', 'الدرعية', 'الدرعيه', 'diriyah', 'addiriyah', 'بلديةالمعذر', 'المعذر'
+            'الرياض', 'منطقةالرياض', 'riyadh', 'riyadhcity', 'riyadhmunicipality', 'riyadhregion', 'riyadhprovince', 'الدرعية', 'الدرعيه', 'diriyah', 'addiriyah', 'بلديةالمعذر', 'المعذر', 'بلديةالشمال', 'الشمال'
           ) then 'الرياض'
           else coalesce(nullif(record->>'city', ''), 'غير محدد')
         end as label, count(*)::int as count
