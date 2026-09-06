@@ -90,6 +90,7 @@ export function normalizePropertyData(input: unknown): PropertyData {
     finishing: scalarToNullableString(source.finishing),
     conversionPotential: scalarToNullableString(source.conversionPotential),
     transferTaxNote: scalarToNullableString(source.transferTaxNote),
+    annualIncome: monetaryValue(source.annualIncome),
     missingFields: stringList(source.missingFields),
     confidence: Math.min(Math.max(Number(source.confidence ?? 0), 0), 1),
   };

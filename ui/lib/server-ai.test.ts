@@ -43,6 +43,7 @@ const saudiRequest: ServerPropertyData = {
   finishing: null,
   conversionPotential: null,
   transferTaxNote: null,
+  annualIncome: null,
   missingFields: ['رقم الإعلان العقاري'],
   confidence: 0.94,
 };
@@ -88,6 +89,7 @@ const officeBuildingOffer: ServerPropertyData = {
   finishing: 'تشطيب فاخر وجاهز للاستخدام',
   conversionPotential: 'يصلح للتحويل إلى فندق فاخر أو مقر رئيسي للشركات',
   transferTaxNote: 'الإفراغ لا يشترط التصرفات العقارية',
+  annualIncome: 1_320_000,
   missingFields: [],
   confidence: 0.96,
 };
@@ -141,6 +143,7 @@ describe('Saudi AI field mapping', () => {
       finishing: 'تشطيب فاخر وجاهز للاستخدام',
       conversionPotential: 'يصلح للتحويل إلى فندق فاخر أو مقر رئيسي للشركات',
       transferTaxNote: 'الإفراغ لا يشترط التصرفات العقارية',
+      annualIncome: 1_320_000,
     });
   });
 });

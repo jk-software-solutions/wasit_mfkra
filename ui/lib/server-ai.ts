@@ -49,6 +49,7 @@ export type ServerPropertyData = {
   finishing: string | null;
   conversionPotential: string | null;
   transferTaxNote: string | null;
+  annualIncome: number | null;
   offerCapacity?: string | null;
   missingFields: string[];
   confidence: number;
@@ -170,6 +171,7 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
   if (data.finishing) fields.finishing = data.finishing;
   if (data.conversionPotential) fields.conversionPotential = data.conversionPotential;
   if (data.transferTaxNote) fields.transferTaxNote = data.transferTaxNote;
+  if (data.annualIncome) fields.annualIncome = data.annualIncome;
   if (data.offerCapacity) fields.offerCapacity = data.offerCapacity;
 
   const confidence = [

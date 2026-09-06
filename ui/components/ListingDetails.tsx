@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import Image from 'next/image';
 import {
   Share2,
@@ -22,23 +21,23 @@ import { useApp } from '@/ui/context/AppContext';
 import { db, isOverdue, useDB } from '@/ui/lib/db';
 import { ARCHIVE_REASON_LABELS, PROPERTY_CATEGORY_LABELS, PROPERTY_TYPE_LABELS, statusLabel } from '@/ui/types';
 import { COMMON_FIELDS, RENT_FIELDS, SALE_FIELDS, TYPE_FIELDS } from '@/ui/lib/fieldDefs';
-import { fmtDate, fmtDateTime, fmtMoney, timeAgo, waLink } from '@/ui/lib/format';
-import { buildRefreshMessage } from '@/ui/lib/share';
+import { fmtDate, fmtDateTime, fmtMoney, timeAgo } from '@/ui/lib/format';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/ui/components/ui/sheet';
 import { ShareDialog } from '@/ui/components/ShareDialog';
 import { ArchiveDialog } from '@/ui/components/ArchiveDialog';
 import { EditListingDialog } from '@/ui/components/EditListingDialog';
+import { RefreshMessageDialog } from '@/ui/components/RefreshMessageDialog';
 import { OfferCalculator } from '@/ui/components/OfferCalculator';
 import { toast } from 'sonner';
 
 export function ListingDetails() {
   const { viewingListing, setViewingListing } = useApp();
-  const { listings, shareLogs, activity, profile } = useDB();
+  const { listings, shareLogs, activity } = useDB();
   const [shareOpen, setShareOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [refreshMessageOpen, setRefreshMessageOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [lightboxListingId, setLightboxListingId] = useState<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -48,7 +47,6 @@ export function ListingDetails() {
         event.preventDefault();
         event.stopPropagation();
         setLightboxIndex(null);
-        setLightboxListingId(null);
         touchStartXRef.current = null;
       }
     };
@@ -75,12 +73,10 @@ export function ListingDetails() {
   const headline = listing.priceMode === 'bid' ? listing.priceBid : listing.priceAsk;
   const mainImage = listing.images.find((image) => image.main) ?? listing.images[0];
   const openLightbox = (index: number) => {
-    setLightboxListingId(listing.id);
     setLightboxIndex(index);
   };
   const closeLightbox = () => {
     setLightboxIndex(null);
-    setLightboxListingId(null);
     touchStartXRef.current = null;
   };
 
@@ -209,15 +205,14 @@ export function ListingDetails() {
                   <p className="text-xs text-muted-foreground nums-latin">{contactPhone}</p>
                 </div>
                 {contactPhone && (
-                  <a
-                    href={waLink(contactPhone, buildRefreshMessage(listing, profile))}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => setRefreshMessageOpen(true)}
                     className="flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 transition-colors"
                   >
                     <Phone className="w-4 h-4" />
-                    واتساب
-                  </a>
+                    تعديل وإرسال واتساب
+                  </button>
                 )}
               </section>
             )}
@@ -357,38 +352,39 @@ export function ListingDetails() {
               نقل إلى سلة المحذوفات
             </button>
           </div>
+
+          {lightboxIndex !== null && listing.images[lightboxIndex] && (
+            <div
+              className="fixed inset-0 z-[80] grid place-items-center bg-black/90 p-2 sm:p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="معاينة الصور"
+              onClick={(event) => { if (event.target === event.currentTarget) closeLightbox(); }}
+              onTouchStart={(event) => { touchStartXRef.current = event.changedTouches[0]?.clientX ?? null; }}
+              onTouchEnd={(event) => {
+                const endX = event.changedTouches[0]?.clientX ?? null;
+                const startX = touchStartXRef.current;
+                if (startX !== null && endX !== null && Math.abs(endX - startX) > 40) {
+                  setLightboxIndex((current) => current === null ? null : endX < startX ? (current + 1) % listing.images.length : (current - 1 + listing.images.length) % listing.images.length);
+                }
+                touchStartXRef.current = null;
+              }}
+            >
+              <button type="button" onClick={(event) => { event.stopPropagation(); closeLightbox(); }} className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
+              {listing.images.length > 1 && <>
+                <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + listing.images.length) % listing.images.length); }} className="absolute left-3 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="الصورة السابقة"><ChevronLeft className="size-6" /></button>
+                <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % listing.images.length); }} className="absolute right-3 top-1/2 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white sm:right-5" aria-label="الصورة التالية"><ChevronRight className="size-6" /></button>
+              </>}
+              <div className="relative h-[calc(100vh-2rem)] max-h-[90vh] w-full max-w-6xl" onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onTouchEnd={(event) => event.stopPropagation()}>
+                <Image src={listing.images[lightboxIndex].url} alt="صورة العقار المكبرة" fill sizes="100vw" unoptimized className="object-contain" />
+              </div>
+            </div>
+          )}
         </SheetContent>
       </Sheet>
-      {typeof document !== 'undefined' && lightboxListingId === listing.id && lightboxIndex !== null && listing.images[lightboxIndex] && createPortal(
-        <div
-          className="fixed inset-0 z-[70] grid place-items-center bg-black/85 p-2 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="معاينة الصور"
-          onClick={(event) => { if (event.target === event.currentTarget) closeLightbox(); }}
-          onTouchStart={(event) => { touchStartXRef.current = event.changedTouches[0]?.clientX ?? null; }}
-          onTouchEnd={(event) => {
-            const endX = event.changedTouches[0]?.clientX ?? null;
-            const startX = touchStartXRef.current;
-            if (startX !== null && endX !== null && Math.abs(endX - startX) > 40) {
-              setLightboxIndex((current) => current === null ? null : endX < startX ? (current + 1) % listing.images.length : (current - 1 + listing.images.length) % listing.images.length);
-            }
-            touchStartXRef.current = null;
-          }}
-        >
-          <button type="button" onClick={(event) => { event.stopPropagation(); closeLightbox(); }} className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="إغلاق الصورة"><X className="size-5" /></button>
-          {listing.images.length > 1 && <>
-            <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + listing.images.length) % listing.images.length); }} className="absolute left-3 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white" aria-label="الصورة السابقة"><ChevronLeft className="size-6" /></button>
-            <button type="button" onClick={(event) => { event.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % listing.images.length); }} className="absolute right-3 top-1/2 z-10 grid size-11 place-items-center rounded-full border border-white/20 bg-black/60 text-white sm:right-5" aria-label="الصورة التالية"><ChevronRight className="size-6" /></button>
-          </>}
-          <div className="relative h-[calc(100vh-2rem)] max-h-[90vh] w-full max-w-6xl" onClick={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onTouchEnd={(event) => event.stopPropagation()}>
-            <Image src={listing.images[lightboxIndex].url} alt="صورة العقار المكبرة" fill sizes="100vw" unoptimized className="object-contain" />
-          </div>
-        </div>,
-        document.body,
-      )}
 
       <ShareDialog listing={listing} open={shareOpen} onOpenChange={setShareOpen} />
+      <RefreshMessageDialog listing={listing} open={refreshMessageOpen} onOpenChange={setRefreshMessageOpen} />
       <ArchiveDialog listing={listing} open={archiveOpen} onOpenChange={setArchiveOpen} />
       <EditListingDialog listing={listing} open={editOpen} onOpenChange={setEditOpen} />
     </>

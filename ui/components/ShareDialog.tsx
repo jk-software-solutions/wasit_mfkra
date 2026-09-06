@@ -47,11 +47,18 @@ export function ShareDialog({
   const [publicUrl, setPublicUrl] = useState('');
   const [publicLinks, setPublicLinks] = useState<PublicShareLink[]>([]);
   const [publicBusy, setPublicBusy] = useState(false);
+  const [messageOverride, setMessageOverride] = useState<string | null>(null);
 
-  const message = useMemo(() => {
+  const generatedMessage = useMemo(() => {
     const base = buildShareMessage(listing, { ...opts, includeQuickLink: false }, profile);
     return (opts.includeQuickLink || opts.includeImage) && publicUrl ? `${base}\n🔗 التفاصيل${opts.includeImage ? ' والصورة' : ''}\n${publicUrl}` : base;
   }, [listing, opts, profile, publicUrl]);
+  const message = messageOverride ?? generatedMessage;
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) setMessageOverride(null);
+    onOpenChange(nextOpen);
+  };
 
   const ensurePublicUrl = async () => {
     if (publicUrl) return publicUrl;
@@ -65,7 +72,8 @@ export function ShareDialog({
     let finalMessage = message;
     if ((opts.includeQuickLink || opts.includeImage) && !publicUrl) {
       const url = await ensurePublicUrl();
-      finalMessage = `${buildShareMessage(listing, { ...opts, includeQuickLink: false }, profile)}\n🔗 التفاصيل${opts.includeImage ? ' والصورة' : ''}\n${url}`;
+      const base = messageOverride ?? buildShareMessage(listing, { ...opts, includeQuickLink: false }, profile);
+      finalMessage = `${base}\n🔗 التفاصيل${opts.includeImage ? ' والصورة' : ''}\n${url}`;
     }
     db.addShareLog({
       listingId: listing.id,
@@ -80,7 +88,7 @@ export function ShareDialog({
     const url = platform === 'whatsapp' ? waLink(recipientPhone || undefined, finalMessage) : xShareUrl(finalMessage);
     window.open(url, '_blank', 'noopener');
     toast.success(`تم فتح ${platform === 'whatsapp' ? 'واتساب' : 'X'} وسُجّلت المشاركة في سجل العملاء`);
-    onOpenChange(false);
+    handleOpenChange(false);
   };
 
   const createLink = async () => {
@@ -106,7 +114,7 @@ export function ShareDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="w-[calc(100vw-1rem)] max-w-xl bg-[#0f1f3d] border-[#c9972f]/25 text-white max-h-[92dvh] overflow-x-hidden overflow-y-auto scrollbar-thin p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="text-lg font-extrabold flex items-center gap-2">
@@ -165,9 +173,13 @@ export function ShareDialog({
               {copied ? 'تم النسخ' : 'نسخ'}
             </button>
           </div>
-          <pre className="whitespace-pre-wrap break-words text-sm leading-relaxed rounded-xl border border-[#c9972f]/20 bg-[#0a1730] p-3.5 font-[inherit] text-slate-100 max-h-48 overflow-y-auto scrollbar-thin">
-            {message}
-          </pre>
+          <textarea
+            value={message}
+            onChange={(event) => setMessageOverride(event.target.value)}
+            rows={8}
+            aria-label="نص رسالة المشاركة القابل للتعديل"
+            className="w-full resize-y rounded-xl border border-[#c9972f]/20 bg-[#0a1730] p-3.5 text-sm leading-relaxed text-slate-100 outline-none focus:border-[#c9972f]/60"
+          />
         </div>
 
         <div className="mt-3 rounded-xl border border-[#c9972f]/20 bg-[#c9972f]/5 p-3.5 space-y-3">

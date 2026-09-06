@@ -25,7 +25,7 @@ export const propertySchema = z.object({
   ownerName: optionalText, clientName: optionalText, technicalRequirements: optionalText,
   builtUpArea: optionalPositive, floors: optionalInteger, basementFloors: optionalInteger,
   parkingPerBasement: optionalInteger, parkingTotal: optionalInteger, rentalOfferAmount: optionalNumber,
-  occupancyStatus: optionalText, finishing: optionalText, conversionPotential: optionalText, transferTaxNote: optionalText,
+  occupancyStatus: optionalText, finishing: optionalText, conversionPotential: optionalText, transferTaxNote: optionalText, annualIncome: optionalNumber,
   missingFields: z.array(z.string().trim().min(1)), confidence: z.number().finite().min(0).max(1),
 });
 
@@ -39,7 +39,7 @@ export const defaultPropertyData: PropertyData = {
   licenseNumber: null, falLicenseNumber: null, advertisementNumber: null, contactNumber: null, description: null, offerCapacity: null,
   lengths: null, planNumber: null, blockNumber: null, plotNumber: null, ownerName: null, clientName: null, technicalRequirements: null,
   builtUpArea: null, floors: null, basementFloors: null, parkingPerBasement: null, parkingTotal: null, rentalOfferAmount: null,
-  occupancyStatus: null, finishing: null, conversionPotential: null, transferTaxNote: null,
+  occupancyStatus: null, finishing: null, conversionPotential: null, transferTaxNote: null, annualIncome: null,
   missingFields: [], confidence: 0,
 };
 
@@ -78,7 +78,8 @@ export const propertyJsonSchema = {
     finishing: { ...nullableString, description: 'Finishing/readiness condition such as تشطيب فاخر وجاهز للاستخدام.' },
     conversionPotential: { ...nullableString, description: 'Explicit alternate use potential such as التحويل إلى فندق فاخر أو مقر رئيسي للشركات.' },
     transferTaxNote: { ...nullableString, description: 'Explicit note about real-estate transaction tax/disposition requirements.' },
+    annualIncome: { ...nullableNumber, description: 'Explicit annual rental income / الدخل السنوي.' },
     missingFields: { type: 'array', items: { type: 'string' } }, confidence: { type: 'number', minimum: 0, maximum: 1 },
   },
-  required: ['recordType', 'transactionType', 'propertyType', 'customPropertyType', 'category', 'city', 'districts', 'area', 'minimumArea', 'maximumArea', 'streetWidth', 'facade', 'facades', 'price', 'priceBid', 'maximumBudget', 'pricePerMeter', 'targetPricePerMeter', 'priceType', 'bedrooms', 'minimumBedrooms', 'bathrooms', 'propertyAge', 'maximumPropertyAge', 'licenseNumber', 'falLicenseNumber', 'advertisementNumber', 'contactNumber', 'description', 'offerCapacity', 'lengths', 'planNumber', 'blockNumber', 'plotNumber', 'ownerName', 'clientName', 'technicalRequirements', 'builtUpArea', 'floors', 'basementFloors', 'parkingPerBasement', 'parkingTotal', 'rentalOfferAmount', 'occupancyStatus', 'finishing', 'conversionPotential', 'transferTaxNote', 'missingFields', 'confidence'],
+  required: ['recordType', 'transactionType', 'propertyType', 'customPropertyType', 'category', 'city', 'districts', 'area', 'minimumArea', 'maximumArea', 'streetWidth', 'facade', 'facades', 'price', 'priceBid', 'maximumBudget', 'pricePerMeter', 'targetPricePerMeter', 'priceType', 'bedrooms', 'minimumBedrooms', 'bathrooms', 'propertyAge', 'maximumPropertyAge', 'licenseNumber', 'falLicenseNumber', 'advertisementNumber', 'contactNumber', 'description', 'offerCapacity', 'lengths', 'planNumber', 'blockNumber', 'plotNumber', 'ownerName', 'clientName', 'technicalRequirements', 'builtUpArea', 'floors', 'basementFloors', 'parkingPerBasement', 'parkingTotal', 'rentalOfferAmount', 'occupancyStatus', 'finishing', 'conversionPotential', 'transferTaxNote', 'annualIncome', 'missingFields', 'confidence'],
 } as const;

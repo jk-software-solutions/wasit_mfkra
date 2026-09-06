@@ -50,6 +50,39 @@ function toAmount(token: string, mult?: string): number | undefined {
   return Math.round(n);
 }
 
+type ReadAmount = { value: number; length: number };
+
+/** Reads broker shorthand such as "مليون و150 ألف" without treating 150 as the full price. */
+function readMoneyAmount(value: string): ReadAmount | undefined {
+  const million = value.match(/^\s*(?:[/:：=-]\s*)*(?:(\d[\d,.]*)\s*)?(مليون|ملايين)(?:\s*(?:و\s*)?(\d[\d,.]*)(?:\s*(?:الف|ألف))?)?/);
+  if (million) {
+    const millions = toAmount(million[1] || '1', million[2]);
+    if (millions === undefined) return undefined;
+    const thousands = million[3] ? toAmount(million[3], 'ألف') ?? 0 : 0;
+    return { value: millions + thousands, length: million[0].length };
+  }
+
+  const ordinary = value.match(/^\s*(?:[/:：=-]\s*)*(\d[\d,.]*)(?:\s*(مليون|ملايين|الف|ألف))?/);
+  if (!ordinary) return undefined;
+  const amount = toAmount(ordinary[1], ordinary[2]);
+  return amount === undefined ? undefined : { value: amount, length: ordinary[0].length };
+}
+
+/** Finds the first non-per-meter monetary amount after one of the supplied labels. */
+function labeledMoneyAmount(text: string, label: RegExp): number | undefined {
+  const matcher = new RegExp(label.source, label.flags.includes('g') ? label.flags : `${label.flags}g`);
+  let match: RegExpExecArray | null;
+  while ((match = matcher.exec(text))) {
+    const rest = text.slice((match.index ?? 0) + match[0].length);
+    const amount = readMoneyAmount(rest);
+    if (!amount) continue;
+    const trailing = rest.slice(amount.length);
+    if (/^\s*(?:ر\.?\s*س|ريال)?\s*(?:ل(?:ل)?(?:متر|م2|م²)|\/\s*(?:متر|م2|م²))/.test(trailing)) continue;
+    return amount.value;
+  }
+  return undefined;
+}
+
 function toMeasurement(token: string): number | undefined {
   const n = numericTokenValue(token);
   return n === undefined ? undefined : Math.round(n * 100) / 100;
@@ -125,19 +158,18 @@ export function parseListingText(raw: string): ParsedListing {
     propertyType = 'office';
     fields.customPropertyType = 'مبنى مكتبي';
   } else {
-    for (const { type, words } of TYPE_KEYWORDS) {
-      if (words.some((w) => wordSet.has(w))) {
-        propertyType = type;
-        break;
-      }
-    }
+    const firstMention = TYPE_KEYWORDS
+      .flatMap(({ type, words }) => words.filter((word) => wordSet.has(word)).map((word) => ({ type, index: flat.search(new RegExp(`(?:^|\\s)${word}(?=\\s|$)`)) })))
+      .filter((candidate) => candidate.index >= 0)
+      .sort((a, b) => a.index - b.index)[0];
+    if (firstMention) propertyType = firstMention.type;
   }
   if (propertyType === 'block' && /رقم\s*المخطط|رقم\s*القطع[ههة]|المخطط\s+حي|مساح|شارع/.test(flat)) {
     propertyType = 'land';
   }
   confidence.push('تم التعرف على نوع العقار');
   const category: PropertyCategory | undefined = /تجاري/.test(flat) ? 'commercial' : /صناعي/.test(flat) ? 'industrial' : /زراعي/.test(flat) ? 'agricultural' : /سكني/.test(flat) ? 'residential' : undefined;
-  const offerCapacityMatch = flat.match(/(?:العرض\s+)?(مباشر(?:\s+المالك)?|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط)/);
+  const offerCapacityMatch = flat.match(/(?:العرض\s+)?(مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|مباشر)/);
   if (offerCapacityMatch) fields.offerCapacity = offerCapacityMatch[1];
 
   // ---- district: حي X ----
@@ -205,7 +237,7 @@ export function parseListingText(raw: string): ParsedListing {
   }
 
   // ---- age ----
-  const ageMatch = flat.match(/عمر[ها]{0,3}\s*(\d{1,3})/) || flat.match(/العمر\s*(\d{1,3})/);
+  const ageMatch = flat.match(/عمر(?:ها|ه)?\s*(?:العقار\s*)?(\d{1,3})/) || flat.match(/العمر\s*(\d{1,3})/);
   if (ageMatch) fields[isRequest && /لا\s*(?:يتجاوز|يزيد)/.test(flat) ? 'maxAge' : 'age'] = parseInt(ageMatch[1], 10);
 
   const directions = [
@@ -216,14 +248,14 @@ export function parseListingText(raw: string): ParsedListing {
   ].filter(([pattern]) => (pattern as RegExp).test(flat)).map(([, label]) => label as string);
   if (directions.length) fields[isRequest ? 'preferredFrontages' : 'frontages'] = directions.join('، ');
 
-  const planMatch = flat.match(/رقم\s*المخطط\s*([A-Za-z0-9-]+)/) || flat.match(/مخطط\s*رقم\s*([A-Za-z0-9-]+)/);
+  const planMatch = flat.match(/رقم\s*المخطط\s*([A-Za-z0-9-]+)/) || flat.match(/مخطط\s*رقم\s*([A-Za-z0-9-]+)/) || flat.match(/مخطط\s+([A-Za-z0-9-]+)/);
   if (planMatch) fields.planNo = planMatch[1];
   const plotMatch = flat.match(/رقم\s*القطع[ههة]\s*([A-Za-z0-9-]+)/) || flat.match(/قطع[ههة]\s*رقم\s*([A-Za-z0-9-]+)/);
   if (plotMatch) fields.plotNo = plotMatch[1];
   const blockMatch = flat.match(/(?:رقم\s*)?بلك\s*([A-Za-z0-9-]+)/) || flat.match(/(?:رقم\s*)?بلوك\s*([A-Za-z0-9-]+)/);
   if (blockMatch) fields.blockNo = blockMatch[1];
-  const lengthsMatch = flat.match(/(?:اطوالها|اطوال|الأطوال|الاطوال|الأضلاع|الاضلاع)\s*[:：]?\s*([0-9.,]+\s*[xX×]\s*[0-9.,]+)/);
-  if (lengthsMatch) fields.lengths = lengthsMatch[1].replace(/\s+/g, '').replace(/[xX]/g, '×');
+  const lengthsMatch = flat.match(/(?:اطوالها|اطوال|الأطوال|الاطوال|الأضلاع|الاضلاع)\s*[:：]?\s*([0-9.,]+\s*(?:[xX×]|في)\s*[0-9.,]+)/);
+  if (lengthsMatch) fields.lengths = lengthsMatch[1].replace(/\s+/g, '').replace(/(?:[xX]|في)/g, '×');
   if (/واصله?\s+الكهرباء|واصلها\s+الكهرباء|الكهرباء\s+واصله?|كهرب/.test(flat)) fields.electricity = true;
 
   // ---- price per meter ----
@@ -270,6 +302,14 @@ export function parseListingText(raw: string): ParsedListing {
   if (/تحويله?\s+الى\s+فندق|مقر\s+رئيسي/.test(flat)) fields.conversionPotential = 'يصلح للتحويل إلى فندق فاخر أو مقر رئيسي للشركات';
   if (/لا\s+يشترط\s+التصرفات\s+العقاريه/.test(flat)) fields.transferTaxNote = 'الإفراغ لا يشترط التصرفات العقارية';
 
+  const annualIncome = labeledMoneyAmount(flat, /(?:الدخل\s+السنوي|دخلها\s+السنوي|دخل\s+سنوي)/);
+  if (annualIncome !== undefined) {
+    fields.annualIncome = annualIncome;
+    confidence.push(`الدخل السنوي: ${annualIncome.toLocaleString('en-US')} ر.س`);
+  }
+  const apartmentsMatch = flat.match(/(?:عدد\s+)?(\d+)\s*شقق/);
+  if (apartmentsMatch && propertyType === 'building') fields.apartmentsCount = parseInt(apartmentsMatch[1], 10);
+
   const contactNameMatch = flat.match(/(?:جوال|جواله|هاتف|للتواصل)\s*[^\d]{0,8}\d[\d\s-]{8,14}\s+([\u0600-\u06FF][\u0600-\u06FF\s]{1,30})(?=\s|$)/);
   const contactName = contactNameMatch?.[1]?.trim();
 
@@ -279,22 +319,16 @@ export function parseListingText(raw: string): ParsedListing {
   let priceMode: PriceMode = 'ask';
   let priceAmbiguous = false;
 
-  const bidMatch = flat.match(/(?:سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)[^0-9]{0,12}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
-  const askMatch = flat.match(/(?:حد|السعر|الصافي|صافي|سعر\s+البيع|البيع|فرص[هة])\s*[هة]?\s*[^0-9]{0,10}(\d[\d,.]*(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف)?/);
+  const bidAmount = labeledMoneyAmount(flat, /(?:وصل(?:ت)?\s+السوم|السوم\s+(?:وصل|واصل)|سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)/);
+  const askAmount = labeledMoneyAmount(flat, /(?:سعر\s+البيع|سعر\s+الحد|الحد|الصافي|صافي|السعر|البيع|فرص[هة])/);
 
-  if (bidMatch && !followsPerMeterUnit(flat, bidMatch)) {
-    const value = toAmount(bidMatch[1], bidMatch[2]);
-    if (!isPhoneLike(value, contactNumber)) {
-      priceBid = value;
-      confidence.push('سعر السوم (كلمة سوم/وصلت)');
-    }
+  if (bidAmount !== undefined && !isPhoneLike(bidAmount, contactNumber)) {
+    priceBid = bidAmount;
+    confidence.push('سعر السوم (كلمة سوم/وصلت)');
   }
-  if (askMatch && !followsPerMeterUnit(flat, askMatch)) {
-    const value = toAmount(askMatch[1], askMatch[2]);
-    if (!isPhoneLike(value, contactNumber)) {
-      priceAsk = value;
-      confidence.push('سعر الحد (كلمة حد/الصافي)');
-    }
+  if (askAmount !== undefined && !isPhoneLike(askAmount, contactNumber)) {
+    priceAsk = askAmount;
+    confidence.push('سعر الحد (كلمة حد/الصافي)');
   }
 
   if (priceBid !== undefined || priceAsk !== undefined) {

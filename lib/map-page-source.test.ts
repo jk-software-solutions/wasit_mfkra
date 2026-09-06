@@ -45,7 +45,7 @@ describe('reference frontend integration', () => {
     expect(listings).toContain('allStatuses(kind)');
     expect(listings).toContain('بحث ذكي:');
     expect(listings).toContain('<ListingCard');
-    expect(card).toContain('مراسلة لتحديث العقار');
+    expect(card).toContain('تعديل رسالة التحديث');
     expect(card).toContain('مشاركة');
   });
 

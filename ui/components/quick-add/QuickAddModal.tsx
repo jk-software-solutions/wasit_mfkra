@@ -117,6 +117,27 @@ export function QuickAddModal() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const analysisRunRef = useRef(0);
+  const userEditedAnalysisRunRef = useRef(0);
+
+  const attachMapPinInBackground = (base: Draft, rawText: string, runId: number) => {
+    void draftWithGoogleMapsPin(base, rawText).then((pinned) => {
+      if (analysisRunRef.current !== runId) return;
+      setDraft((current) => {
+        if (current.rawText !== rawText || (current.lat !== undefined && current.lng !== undefined)) return current;
+        return {
+          ...current,
+          lat: pinned.lat,
+          lng: pinned.lng,
+          fields: { ...current.fields, ...(pinned.fields.googleMapsUrl ? { googleMapsUrl: pinned.fields.googleMapsUrl } : {}) },
+        };
+      });
+    }).catch(() => undefined);
+  };
+
+  const updateDraftFromEditor = (next: Draft) => {
+    userEditedAnalysisRunRef.current = analysisRunRef.current;
+    setDraft(next);
+  };
 
   // reset when opened
   useEffect(() => {
@@ -177,24 +198,26 @@ export function QuickAddModal() {
     setAiBusy(true);
     setAiProgress(source === 'voice' ? 'يتم تحليل التفريغ محلياً...' : 'يتم تحليل النص محلياً...');
     const runId = ++analysisRunRef.current;
+    userEditedAnalysisRunRef.current = 0;
     try {
       const localParsed = parseListingText(text);
-      const localDraft = await draftWithGoogleMapsPin(draftFromParsed(localParsed, source, text, quickAddDefaultKind), text);
-      const localSnapshot = JSON.stringify(localDraft);
+      const localDraft = draftFromParsed(localParsed, source, text, quickAddDefaultKind);
       setParsed(localParsed);
       setDraft(localDraft);
       setStep('review');
       setAiBusy(false);
       setAiProgress('يتم تحسين التحليل عبر Gemini في الخلفية...');
       toast.success('تم تحليل الإعلان فورياً للمراجعة.');
+      attachMapPinInBackground(localDraft, text, runId);
 
       try {
         const serverData = await extractPropertyWithServerAI(text);
         if (analysisRunRef.current !== runId) return;
         const aiParsed = parsedListingFromServerAI(serverData, quickAddDefaultKind);
-        const aiDraft = await draftWithGoogleMapsPin(draftFromParsed(aiParsed, source, text, quickAddDefaultKind), text);
+        const aiDraft = draftFromParsed(aiParsed, source, text, quickAddDefaultKind);
         setParsed(aiParsed);
-        setDraft((current) => (JSON.stringify(current) === localSnapshot ? aiDraft : current));
+        if (userEditedAnalysisRunRef.current !== runId) setDraft(aiDraft);
+        attachMapPinInBackground(aiDraft, text, runId);
         toast.success(serverData.analysisSource === 'local' ? 'تم التحليل محلياً. راجع البيانات قبل الحفظ.' : 'تم تحسين التحليل عبر AI.');
       } catch {
         if (analysisRunRef.current === runId) toast.info('اكتمل التحليل المحلي، وتعذر تحسينه عبر AI حالياً.');
@@ -281,7 +304,7 @@ export function QuickAddModal() {
             <div className="flex-1 overflow-y-auto scrollbar-thin px-4 sm:px-6 pb-4">
               {tab === 'manual' && (
                 <div className="space-y-4">
-                  <DraftEditor draft={draft} onChange={setDraft} />
+                  <DraftEditor draft={draft} onChange={updateDraftFromEditor} />
                 </div>
               )}
 
@@ -392,7 +415,7 @@ export function QuickAddModal() {
                   </div>
                 </div>
               )}
-              <DraftEditor draft={draft} onChange={setDraft} />
+              <DraftEditor draft={draft} onChange={updateDraftFromEditor} />
             </div>
             <div className="shrink-0 border-t border-border px-4 sm:px-6 py-3 bg-[#0c1a36] grid grid-cols-[auto_1fr] gap-2.5">
               <button

@@ -438,6 +438,24 @@ export function useDB(): DBShape {
   return useSyncExternalStore(subscribe, () => state, () => state);
 }
 
+/** Pulls only administrative notifications, without replacing unsaved listing work. */
+export async function syncNotifications(): Promise<void> {
+  if (!initialized || typeof window === 'undefined') return;
+  const response = await fetch('/api/notifications', { cache: 'no-store' });
+  const body = (await response.json().catch(() => null)) as { notifications?: unknown[] } | null;
+  if (!response.ok || !Array.isArray(body?.notifications)) return;
+
+  const remote = body.notifications.map(notificationFromBackend);
+  const existing = new Map(state.notifications.map((item) => [item.id, item]));
+  const localReminderNotifications = state.notifications.filter((item) => !remote.some((serverItem) => serverItem.id === item.id) && /\[[^\]]+\]$/.test(item.body));
+  state = {
+    ...state,
+    notifications: [...remote.map((item) => existing.get(item.id)?.read ? { ...item, read: true } : item), ...localReminderNotifications]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+  };
+  notify();
+}
+
 export const getProfile = () => state.profile;
 
 export const isOverdue = (listing: Listing): boolean => {

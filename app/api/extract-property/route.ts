@@ -32,6 +32,7 @@ Field placement:
 - For commercial/office building ads, put "مساحة الأرض" in area, "المسطحات البنائية" in builtUpArea, "عدد الأدوار" in floors, "أدوار بدروم" in basementFloors, parking count per basement in parkingPerBasement, total parking capacity in parkingTotal, "عرض استئجار" in rentalOfferAmount, "غير مؤجر حالياً" or similar in occupancyStatus, finishing/readiness wording in finishing, hotel/headquarters conversion wording in conversionPotential, and disposition/real-estate transaction tax wording in transferTaxNote.
 - Put all directions in facades. Put exact age in propertyAge and request ceilings such as "لا يتجاوز عمره 10 سنوات" in maximumPropertyAge.
 - Distinguish FAL license from real-estate advertisement/advertiser number. Use falLicenseNumber only when FAL is explicit; use advertisementNumber for "رقم الإعلان", "رقم المعلن", or an explicitly identified ad license. If the text merely says "رقم الترخيص" and context is ambiguous, use licenseNumber and flag it in missingFields.
+- Put an explicitly stated yearly income such as "الدخل السنوي 133 ألف" in annualIncome. Keep monthly income and all rent/payment detail in description too.
 - Preserve every meaningful fact without a dedicated field in description. This includes income, financing, occupancy, furnishing, contract duration, building details, payment terms, nearby services, electricity/water availability, "قدامي اثنين", and broker comments. Do not leave description empty when the message contains any extra notes.
 - Set category only when residential/commercial/industrial/agricultural is explicit or linguistically inseparable from the type (for example "أرض سكنية").
 
@@ -158,6 +159,7 @@ function localFallback(text: string) {
     finishing: fields.finishing ?? null,
     conversionPotential: fields.conversionPotential ?? null,
     transferTaxNote: fields.transferTaxNote ?? null,
+    annualIncome: fields.annualIncome ?? null,
     missingFields: [],
     confidence: 0.55,
   });
@@ -171,16 +173,17 @@ function applyDeterministicGuards(aiValue: unknown, text: string) {
   if (phone) source.contactNumber = phone;
 
   // These labels have unambiguous syntax, so deterministic extraction wins over an AI guess.
-  const trustedFields = ["area", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "electricity", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal"];
-  const fieldMap: Record<string, string> = { area: "area", streetWidth: "streetWidth", lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber", meterPrice: "pricePerMeter", frontages: "facades", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors", parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal" };
+  const trustedFields = ["area", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "electricity", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome"];
+  const fieldMap: Record<string, string> = { area: "area", streetWidth: "streetWidth", lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber", meterPrice: "pricePerMeter", frontages: "facades", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors", parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome" };
   for (const key of trustedFields) {
     const value = localFields[key];
     if (value !== undefined) source[fieldMap[key] ?? key] = key === "frontages" && typeof value === "string" ? value.split(/[,،]/).map((item) => item.trim()).filter(Boolean) : value;
   }
   if (local.priceAsk !== undefined && !local.priceAmbiguous) source.price = local.priceAsk;
   if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
+  if (/(?:^|\s)(?:ارض|الارض)(?=\s|$)/.test(text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه"))) source.propertyType = "residential_land";
   if (!source.description || String(source.description).trim().length < 12) source.description = text.trim();
-  const capacity = text.match(/(?:العرض\s+)?(?:مباشر|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط)/i)?.[0];
+  const capacity = text.match(/(?:العرض\s+)?(?:مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|مباشر)/i)?.[0];
   if (capacity) source.offerCapacity = capacity.trim();
   return source;
 }

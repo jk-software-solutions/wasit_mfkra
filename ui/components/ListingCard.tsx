@@ -18,13 +18,12 @@ import {
 import type { Listing } from '@/ui/types';
 import { ARCHIVE_REASON_LABELS, statusLabel } from '@/ui/types';
 import { db, isOverdue, daysUntilDue } from '@/ui/lib/db';
-import { fmtMoney, timeAgo, waLink } from '@/ui/lib/format';
+import { fmtMoney, timeAgo } from '@/ui/lib/format';
 import { summaryChips } from '@/ui/lib/fieldDefs';
-import { buildRefreshMessage } from '@/ui/lib/share';
-import { getProfile } from '@/ui/lib/db';
 import { cn } from '@/ui/lib/utils';
 import { ShareDialog } from '@/ui/components/ShareDialog';
 import { ArchiveDialog } from '@/ui/components/ArchiveDialog';
+import { RefreshMessageDialog } from '@/ui/components/RefreshMessageDialog';
 import { toast } from 'sonner';
 
 const TYPE_EMOJI: Record<string, string> = {
@@ -107,16 +106,14 @@ function InlinePrice({ value, label, onSave }: { value?: number; label: string; 
 export function ListingCard({ listing, onView }: { listing: Listing; onView: (l: Listing) => void }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [refreshMessageOpen, setRefreshMessageOpen] = useState(false);
   const overdue = isOverdue(listing);
   const dueIn = daysUntilDue(listing);
   const archived = listing.status === 'archived';
   const terminal = listing.status === 'closed' || listing.status === 'fulfilled';
   const chips = summaryChips(listing.propertyType, listing.fields);
   const contactName = listing.kind === 'offer' ? listing.ownerName : listing.clientName;
-  const contactPhone = listing.kind === 'offer' ? listing.ownerPhone : listing.clientPhone;
   const mainImage = listing.images.find((image) => image.main) ?? listing.images[0];
-
-  const refreshMsg = buildRefreshMessage(listing, getProfile());
 
   return (
     <>
@@ -272,16 +269,14 @@ export function ListingCard({ listing, onView }: { listing: Listing; onView: (l:
               <>
                 {overdue && (
                   <>
-                    <a
-                      href={waLink(contactPhone, refreshMsg)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => setRefreshMessageOpen(true)}
                       className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 transition-colors"
-                      onClick={(e) => e.stopPropagation()}
                     >
                       <Phone className="w-3.5 h-3.5" />
-                      💬 مراسلة لتحديث العقار
-                    </a>
+                      💬 تعديل رسالة التحديث
+                    </button>
                     <button
                       onClick={() => {
                         db.refreshListing(listing.id);
@@ -318,6 +313,7 @@ export function ListingCard({ listing, onView }: { listing: Listing; onView: (l:
       </div>
 
       <ShareDialog listing={listing} open={shareOpen} onOpenChange={setShareOpen} />
+      <RefreshMessageDialog listing={listing} open={refreshMessageOpen} onOpenChange={setRefreshMessageOpen} />
       <ArchiveDialog listing={listing} open={archiveOpen} onOpenChange={setArchiveOpen} />
     </>
   );

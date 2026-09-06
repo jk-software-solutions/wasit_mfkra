@@ -66,4 +66,40 @@ https://wa.me/966505257656`);
     expect(parsed.priceBid).toBe(4_000_000);
     expect(parsed.contactNumber).toBe('966505257656');
   });
+
+  it('extracts annual income and a spoken million-plus-thousands bid from a building offer', () => {
+    const parsed = parseListingText(`عمارة مجددة بالكامل مساحتها 223م شارع 10 م باليمامة
+دخلها السنوي 133 الف
+الدخل الشهري 11 الف
+5 شقق و 6 عدادات كهرباء
+عمر العقار 10 سنوات
+وصل السوم مليون و150 الف
+للاستفسار واتس 0564115462`);
+
+    expect(parsed.propertyType).toBe('building');
+    expect(parsed.fields).toMatchObject({
+      area: 223,
+      streetWidth: 10,
+      annualIncome: 133_000,
+      apartmentsCount: 5,
+      age: 10,
+    });
+    expect(parsed.priceBid).toBe(1_150_000);
+    expect(parsed.contactNumber).toBe('966564115462');
+  });
+
+  it('keeps an explicitly stated land type and Arabic-digit plan details on the first pass', () => {
+    const parsed = parseListingText(`للبيع ارض في ملهم
+مخطط ٨٨٣
+زاوية شوارع مساحة ٩٠٠م
+شارع ٢٠ جنوبي ٢٠ غربي
+الاطوال ٣٠ في ٣٠
+البيع / ٧٥٠ الف
+مباشر مع المالك`);
+
+    expect(parsed.propertyType).toBe('land');
+    expect(parsed.fields).toMatchObject({ area: 900, planNo: '883', streetWidth: 20, frontages: 'جنوبية، غربية' });
+    expect(parsed.priceAsk).toBe(750_000);
+    expect(parsed.fields.offerCapacity).toBe('مباشر مع المالك');
+  });
 });

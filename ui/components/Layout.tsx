@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { Award, Bell, Home, Tag, Inbox, Map as MapIcon, Users, UserCircle, Plus, Building2, ShieldCheck } from 'lucide-react';
 import { useApp } from '@/ui/context/AppContext';
-import { db, useDB } from '@/ui/lib/db';
+import { db, syncNotifications, useDB } from '@/ui/lib/db';
 import { isOverdue } from '@/ui/lib/db';
 import { cn } from '@/ui/lib/utils';
 import { QuickAddModal } from '@/ui/components/quick-add/QuickAddModal';
@@ -28,6 +28,22 @@ export function Layout() {
   const firstUnread = notifications.find((item) => !item.read);
   const isMapPage = location.pathname === '/map';
   const isAdminPage = location.pathname === '/admin';
+
+  useEffect(() => {
+    const sync = () => void syncNotifications();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    const interval = window.setInterval(sync, 30_000);
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    sync();
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   if (isAdminPage) {
     return (

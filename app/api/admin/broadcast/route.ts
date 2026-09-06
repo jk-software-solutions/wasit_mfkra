@@ -29,16 +29,24 @@ export async function POST(request: Request) {
     read: false,
   };
 
+  // A broker can be invited before opening the workspace for the first time.
+  // Upsert ensures those accounts receive the announcement too, rather than
+  // limiting a broadcast to brokers who already happen to have a snapshot.
   const result = await getDb().query(
     `
-      update workspace_snapshots
-      set state = jsonb_set(
-        state,
-        '{notifications}',
-        to_jsonb($1::jsonb || coalesce(state->'notifications', '[]'::jsonb)),
-        true
-      )
-      where user_id in (select id from app_users where is_active = true and role = 'broker')
+      insert into workspace_snapshots (user_id, state, version)
+      select id, jsonb_build_object('notifications', $1::jsonb), 1
+      from app_users
+      where is_active = true and role = 'broker'
+      on conflict (user_id)
+      do update set
+        state = jsonb_set(
+          workspace_snapshots.state,
+          '{notifications}',
+          to_jsonb($1::jsonb || coalesce(workspace_snapshots.state->'notifications', '[]'::jsonb)),
+          true
+        ),
+        updated_at = now()
       returning user_id
     `,
     [JSON.stringify([notification])],
