@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { useState } from 'react';
 import {
   Tag,
   Inbox,
@@ -11,8 +12,9 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/ui/context/AppContext';
 import { db, isOverdue, useDB } from '@/ui/lib/db';
-import { fmtMoney, monthKey, timeAgo, waLink } from '@/ui/lib/format';
-import { buildRefreshMessage } from '@/ui/lib/share';
+import { fmtMoney, monthKey, timeAgo } from '@/ui/lib/format';
+import { RefreshMessageDialog } from '@/ui/components/RefreshMessageDialog';
+import type { Listing } from '@/ui/types';
 import { ListingCard } from '@/ui/components/ListingCard';
 import { cn } from '@/ui/lib/utils';
 
@@ -30,6 +32,7 @@ const ACTIVITY_ICONS: Record<string, string> = {
 export function Dashboard() {
   const { listings, activity, profile } = useDB();
   const { openQuickAdd, setViewingListing } = useApp();
+  const [refreshListing, setRefreshListing] = useState<Listing | null>(null);
 
   const activeListings = listings.filter((l) => !l.deletedAt);
   const offers = activeListings.filter((l) => l.kind === 'offer' && l.status !== 'archived' && l.status !== 'closed');
@@ -101,20 +104,18 @@ export function Dashboard() {
           </div>
           <div className="space-y-2">
             {overdue.map((l) => {
-              const phone = l.kind === 'offer' ? l.ownerPhone : l.clientPhone;
               return (
                 <div key={l.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-card border border-red-500/20 px-3.5 py-2.5">
                   <span className="font-bold text-sm text-white flex-1 min-w-40 truncate">{l.title}</span>
                   <span className="text-[11px] text-muted-foreground">{l.kind === 'offer' ? l.ownerName : l.clientName}</span>
                   <div className="flex gap-1.5 ms-auto">
-                    <a
-                      href={waLink(phone, buildRefreshMessage(l, profile))}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => setRefreshListing(l)}
                       className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-500 transition-colors"
                     >
                       💬 مراسلة لتحديث العقار
-                    </a>
+                    </button>
                     <button
                       onClick={() => db.refreshListing(l.id)}
                       className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-secondary border border-border text-slate-200 hover:border-emerald-500/40"
@@ -204,8 +205,10 @@ export function Dashboard() {
             ))}
             {activity.length === 0 && <p className="text-sm text-muted-foreground text-center py-8">لا يوجد نشاط بعد</p>}
           </div>
-        </section>
-      </div>
+      </section>
+
+      {refreshListing && <RefreshMessageDialog listing={refreshListing} open onOpenChange={(open) => { if (!open) setRefreshListing(null); }} />}
+    </div>
 
       {/* commission summary strip */}
       {totalCommission > 0 && (

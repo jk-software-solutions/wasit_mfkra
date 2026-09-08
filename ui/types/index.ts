@@ -172,6 +172,10 @@ export interface Profile {
   city: string;
   referralCode: string;
   badgeLabel?: string;
+  /** Broker-approved text used as the default for every WhatsApp/X listing share. */
+  shareTemplate?: string;
+  /** Broker-approved text used as the default for every listing refresh message. */
+  refreshTemplate?: string;
   adminPermissions?: Record<string, boolean>;
   defaultReminderDays: number;
   apiKeys: {

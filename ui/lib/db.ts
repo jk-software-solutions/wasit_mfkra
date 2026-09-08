@@ -45,6 +45,8 @@ const emptyProfile: Profile = {
   phone: '',
   city: 'الرياض',
   referralCode: '',
+  shareTemplate: undefined,
+  refreshTemplate: undefined,
   defaultReminderDays: 14,
   apiKeys: {},
 };

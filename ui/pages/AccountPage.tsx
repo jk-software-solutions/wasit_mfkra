@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { db, useDB } from '@/ui/lib/db';
 import { fmtDate, fmtDateTime, fmtMoney, monthKey, monthLabel, waLink } from '@/ui/lib/format';
-import { buildShareMessage, xShareUrl } from '@/ui/lib/share';
+import { buildShareMessage, DEFAULT_REFRESH_TEMPLATE, DEFAULT_SHARE_TEMPLATE, xShareUrl } from '@/ui/lib/share';
 import { createPublicShare, revokePublicShare, type PublicShareLink, type PublicShareOptions } from '@/ui/lib/public-share';
 import { cn } from '@/ui/lib/utils';
 import { toast } from 'sonner';
@@ -45,6 +45,8 @@ export function AccountPage() {
   const [name, setName] = useState(profile.name);
   const [phone, setPhone] = useState(profile.phone);
   const [fal, setFal] = useState(profile.falLicense);
+  const [shareTemplate, setShareTemplate] = useState(profile.shareTemplate ?? DEFAULT_SHARE_TEMPLATE);
+  const [refreshTemplate, setRefreshTemplate] = useState(profile.refreshTemplate ?? DEFAULT_REFRESH_TEMPLATE);
   const [links, setLinks] = useState<PublicShareLink[]>([]);
   const [linksBusy, setLinksBusy] = useState(false);
   const [selectedShareId, setSelectedShareId] = useState('');
@@ -236,8 +238,14 @@ export function AccountPage() {
   };
 
   const saveProfile = () => {
-    db.updateProfile({ name: name.trim() || profile.name, phone: phone.trim(), falLicense: fal.trim() });
-    toast.success('تم حفظ بيانات الحساب');
+    db.updateProfile({
+      name: name.trim() || profile.name,
+      phone: phone.trim(),
+      falLicense: fal.trim(),
+      shareTemplate: shareTemplate.trim() || undefined,
+      refreshTemplate: refreshTemplate.trim() || undefined,
+    });
+    toast.success('تم حفظ بيانات الحساب وقوالب المشاركة');
   };
 
   const signOut = async () => {
@@ -397,6 +405,39 @@ export function AccountPage() {
               <Field label="الاسم" value={name} onChange={setName} />
               <Field label="الجوال" value={phone} onChange={setPhone} />
               <Field label="رخصة فال" value={fal} onChange={setFal} />
+            </div>
+            <div className="mt-5 grid gap-4 border-t border-border pt-4">
+              <div>
+                <h2 className="font-extrabold text-white">قوالب الرسائل المعتمدة</h2>
+                <p className="mt-1 text-xs leading-6 text-muted-foreground">
+                  اكتب النموذج مرة واحدة وسيظهر تلقائياً في جميع مشاركات WhatsApp وX ورسائل تحديث العقارات. يمكنك تعديل النص مرة أخرى قبل الإرسال.
+                </p>
+              </div>
+              <label className="grid gap-1.5 text-xs font-bold text-muted-foreground">
+                نموذج المشاركة
+                <textarea
+                  value={shareTemplate}
+                  onChange={(event) => setShareTemplate(event.target.value)}
+                  rows={8}
+                  className="w-full resize-y rounded-xl border border-border bg-[#0a1730]/70 px-3 py-2.5 text-sm leading-7 text-white outline-none focus:border-[#c9972f]/60"
+                  aria-label="نموذج رسائل المشاركة"
+                />
+                <span className="text-[11px] leading-6 text-muted-foreground">المتغيرات: {'{العنوان}'}، {'{نوع العقار}'}، {'{الحالة}'}، {'{المدينة}'}، {'{الحي}'}، {'{السعر}'}، {'{السوم}'}، {'{المساحة}'}، {'{الملاحظات}'}، {'{رابط الخريطة}'}، {'{اسم الوسيط}'}، {'{جوال الوسيط}'}، {'{رخصة فال}'}</span>
+              </label>
+              <label className="grid gap-1.5 text-xs font-bold text-muted-foreground">
+                نموذج تحديث العقار
+                <textarea
+                  value={refreshTemplate}
+                  onChange={(event) => setRefreshTemplate(event.target.value)}
+                  rows={6}
+                  className="w-full resize-y rounded-xl border border-border bg-[#0a1730]/70 px-3 py-2.5 text-sm leading-7 text-white outline-none focus:border-[#c9972f]/60"
+                  aria-label="نموذج رسائل تحديث العقار"
+                />
+                <span className="text-[11px] leading-6 text-muted-foreground">المتغيرات: {'{اسم العميل}'}، {'{العقار}'}، {'{اسم الوسيط}'}، {'{جوال الوسيط}'}، {'{حالة العقار}'}، {'{السعر}'}، {'{السوم}'}، {'{المدينة}'}، {'{الحي}'}</span>
+              </label>
+              <button type="button" onClick={() => { setShareTemplate(DEFAULT_SHARE_TEMPLATE); setRefreshTemplate(DEFAULT_REFRESH_TEMPLATE); }} className="justify-self-start rounded-xl border border-border bg-secondary/50 px-3 py-2 text-xs font-extrabold text-slate-200">
+                استعادة النماذج الافتراضية
+              </button>
             </div>
             <div className="mt-4">
               <p className="text-xs font-bold text-muted-foreground mb-2">فترة التذكير الافتراضية</p>
