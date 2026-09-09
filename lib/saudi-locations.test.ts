@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalSaudiCity, cityFromReverseAddress } from './saudi-locations';
+import { canonicalSaudiCity, cityFromReverseAddress, districtFromReverseAddress } from './saudi-locations';
 
 describe('Saudi city normalization', () => {
   it('groups Riyadh municipalities under Riyadh', () => {
@@ -18,5 +18,9 @@ describe('Saudi city normalization', () => {
   it('preserves other Saudi cities with spelling normalization', () => {
     expect(canonicalSaudiCity('جده')).toBe('جدة');
     expect(canonicalSaudiCity('الدمام')).toBe('الدمام');
+  });
+
+  it('reads a neighborhood without mistaking a municipality for a district', () => {
+    expect(districtFromReverseAddress({ neighbourhood: 'حي الملقا', municipality: 'بلدية المعذر' })).toBe('الملقا');
   });
 });

@@ -12,6 +12,8 @@ export const runtime = "nodejs";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 const DEFAULT_AI_TIMEOUT_MS = 12_000;
+const AI_QUOTA_COOLDOWN_MS = 60_000;
+let quotaCooldownUntil = 0;
 
 const requestSchema = z.object({
   text: z.string().trim().min(1, "النص مطلوب.").max(6000, "النص طويل جداً. الحد الأقصى 6000 حرف."),
@@ -295,6 +297,11 @@ export async function POST(request: Request) {
   if (!apiKey) {
     return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
   }
+  if (Date.now() < quotaCooldownUntil) {
+    // Google explicitly returns a retry window for free-tier quota failures.
+    // Do not make every broker wait for the same known-failed remote request.
+    return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
+  }
 
   try {
     const client = new GoogleGenAI({ apiKey });
@@ -311,6 +318,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...normalized, analysisSource: "gemini" });
   } catch (error) {
     const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 500) : "Unknown AI extraction failure";
+    if (/\b429\b|quota exceeded|rate limit/i.test(reason)) quotaCooldownUntil = Date.now() + AI_QUOTA_COOLDOWN_MS;
     console.error("AI property extraction failed", { userId: user?.id ?? null, reason });
     await logAppEvent({
       userId: user?.id,

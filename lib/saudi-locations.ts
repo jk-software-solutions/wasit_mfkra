@@ -56,3 +56,15 @@ export function cityFromReverseAddress(address?: ReverseAddress | null): string 
   }
   return '';
 }
+
+/** A reverse-geocode district is only used to fill an empty field; text always wins. */
+export function districtFromReverseAddress(address?: ReverseAddress | null): string {
+  if (!address) return '';
+  const candidates = [address.neighbourhood, address.suburb, address.quarter, address.city_district];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string') continue;
+    const district = clean(candidate).replace(/^حي\s+/, '');
+    if (district) return district;
+  }
+  return '';
+}

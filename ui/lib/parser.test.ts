@@ -109,4 +109,23 @@ https://wa.me/966505257656`);
     expect(parsed.priceAsk).toBe(750_000);
     expect(parsed.fields.offerCapacity).toBe('مباشر مع المالك');
   });
+
+  it('extracts a named scheme, direct-owner capacity, and broker shorthand price without waiting for AI', () => {
+    const parsed = parseListingText(`مخطط الخيـر
+رقم المخطط ٣٤٨٢ الدكاتره
+مساحة ٦٠٤م
+شارع ١٥ جنوبي
+الطبيعه شرط يوجد فديو
+السوم / ٥٠٠
+البيع فرق السوم شور
+مباشر مع المالك
+https://maps.app.goo.gl/PzgbujmsSfwPkj99A?g_st=iw`);
+
+    expect(parsed.propertyType).toBe('land');
+    expect(parsed.district).toBe('الخير');
+    expect(parsed.fields).toMatchObject({ locationKind: 'scheme', planNo: '3482', area: 604, streetWidth: 15, frontages: 'جنوبية', offerCapacity: 'مباشر مع المالك' });
+    expect(parsed.priceBid).toBe(500_000);
+    expect(parsed.priceAsk).toBeUndefined();
+    expect(parsed.notes).toContain('الطبيعه شرط يوجد فديو');
+  });
 });

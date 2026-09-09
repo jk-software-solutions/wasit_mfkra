@@ -26,6 +26,7 @@ export function normalizeArabic(text: string): string {
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[أإآ]/g, 'ا')
     .replace(/ة/g, 'ه')
+    .replace(/ـ/g, '')
     .replace(/[‌‏‎]/g, ' ')
     .replace(/،/g, ',');
 }
@@ -78,6 +79,30 @@ function labeledMoneyAmount(text: string, label: RegExp): number | undefined {
     if (!amount) continue;
     const trailing = rest.slice(amount.length);
     if (/^\s*(?:ر\.?\s*س|ريال)?\s*(?:ل(?:ل)?(?:متر|م2|م²)|\/\s*(?:متر|م2|م²))/.test(trailing)) continue;
+    return amount.value;
+  }
+  return undefined;
+}
+
+/**
+ * Saudi broker messages often abbreviate a total as "السوم / 500".
+ * A three-digit total after a total-price label is conventionally thousands,
+ * while a value explicitly marked per-meter must stay as-is.
+ */
+function labeledPropertyPrice(text: string, label: RegExp): number | undefined {
+  const matcher = new RegExp(label.source, label.flags.includes('g') ? label.flags : `${label.flags}g`);
+  let match: RegExpExecArray | null;
+  while ((match = matcher.exec(text))) {
+    const rest = text.slice((match.index ?? 0) + match[0].length);
+    const amount = readMoneyAmount(rest);
+    if (!amount) continue;
+    const trailing = rest.slice(amount.length);
+    if (/^\s*(?:ر\.?\s*س|ريال)?\s*(?:ل(?:ل)?(?:متر|م2|م²)|\/\s*(?:متر|م2|م²))/.test(trailing)) continue;
+
+    const written = rest.slice(0, amount.length);
+    if (amount.value >= 100 && amount.value <= 999 && !/(?:مليون|ملايين|الف|ألف|ر\.?\s*س|ريال)/.test(written)) {
+      return amount.value * 1_000;
+    }
     return amount.value;
   }
   return undefined;
@@ -172,7 +197,7 @@ export function parseListingText(raw: string): ParsedListing {
   const offerCapacityMatch = flat.match(/(?:العرض\s+)?(مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|مباشر)/);
   if (offerCapacityMatch) fields.offerCapacity = offerCapacityMatch[1];
 
-  // ---- district: حي X ----
+  // ---- district / scheme: حي X or مخطط X ----
   let district = '';
   const districtMatch = flat.match(/حي\s+([^\s,،.؟!]+(?:\s+[^\s,،.؟!]+)?)/);
   if (districtMatch) {
@@ -184,7 +209,30 @@ export function parseListingText(raw: string): ParsedListing {
       if (idx > 0) district = district.slice(0, idx);
     }
     if (stopWords.includes(district)) district = '';
-    if (district) confidence.push(`الحي: ${district}`);
+    if (district) {
+      confidence.push(`الحي: ${district}`);
+    }
+  }
+
+  // A named scheme is a meaningful locality even when the broker did not write "حي".
+  // Read it from the original text and stop before structural labels on the same line.
+  if (!district) {
+    const schemeLine = text.match(/(?:^|\n)\s*مخطط\s+(?:حي\s+)?([^\n]+)/)?.[1];
+    if (schemeLine) {
+      const stopWords = new Set(['رقم', 'مساحه', 'مساحة', 'شارع', 'سوم', 'بيع', 'حد', 'السعر', 'الموقع', 'الاطوال', 'الأطوال']);
+      const words = schemeLine.trim().split(/\s+/);
+      const kept: string[] = [];
+      for (const word of words) {
+        if (stopWords.has(word)) break;
+        kept.push(word);
+      }
+      const scheme = kept.join(' ').replace(/^[\s,،.:-]+|[\s,،.:-]+$/g, '');
+      if (scheme && !/^\d/.test(scheme)) {
+        district = scheme;
+        fields.locationKind = 'scheme';
+        confidence.push(`المخطط: ${district}`);
+      }
+    }
   }
 
   const districtsLine = text.match(/الاحياء(?:\s+المستهدفه)?\s*[:：]?\s*([^\n]+)/);
@@ -330,8 +378,8 @@ export function parseListingText(raw: string): ParsedListing {
   let priceMode: PriceMode = 'ask';
   let priceAmbiguous = false;
 
-  const bidAmount = labeledMoneyAmount(flat, /(?:وصل(?:ت)?\s+السوم|السوم\s+(?:وصل|واصل)|سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)/);
-  const askAmount = labeledMoneyAmount(flat, /(?:سعر\s+البيع|سعر\s+الحد|الحد|الصافي|صافي|السعر|البيع|فرص[هة])/);
+  const bidAmount = labeledPropertyPrice(flat, /(?:وصل(?:ت)?\s+السوم|السوم\s+(?:وصل|واصل)|سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)/);
+  const askAmount = labeledPropertyPrice(flat, /(?:سعر\s+البيع|سعر\s+الحد|الحد|الصافي|صافي|السعر|البيع|فرص[هة])/);
 
   if (bidAmount !== undefined && !isPhoneLike(bidAmount, contactNumber)) {
     priceBid = bidAmount;

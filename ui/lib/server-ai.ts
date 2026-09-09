@@ -176,7 +176,7 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
   if (data.offerCapacity) fields.offerCapacity = data.offerCapacity;
 
   const confidence = [
-    `AI Gemini: ثقة ${Math.round(data.confidence * 100)}%`,
+    'تمت مراجعة الحقول عبر Gemini',
     ...data.missingFields.slice(0, 4).map((field) => `يراجع: ${field}`),
   ];
   let priceAsk = kind === 'request' ? (data.maximumBudget ?? data.price ?? undefined) : (data.price ?? undefined);

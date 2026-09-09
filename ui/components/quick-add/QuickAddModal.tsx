@@ -47,7 +47,6 @@ async function draftWithGoogleMapsPin(draft: Draft, rawText: string): Promise<Dr
   if (!mapUrl) return draft;
 
   const direct = parseCoordinatesFromGoogleMapsUrl(mapUrl);
-  if (direct) return { ...draft, lat: direct.lat, lng: direct.lng, fields: { ...draft.fields, googleMapsUrl: mapUrl } };
 
   try {
     const response = await fetch('/api/resolve-map-url', {
@@ -55,13 +54,22 @@ async function draftWithGoogleMapsPin(draft: Draft, rawText: string): Promise<Dr
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: mapUrl }),
     });
-    const body = (await response.json().catch(() => null)) as { lat?: number; lng?: number; resolvedUrl?: string } | null;
+    const body = (await response.json().catch(() => null)) as { lat?: number; lng?: number; resolvedUrl?: string; city?: string | null; district?: string | null } | null;
     if (response.ok && typeof body?.lat === 'number' && typeof body.lng === 'number') {
-      return { ...draft, lat: body.lat, lng: body.lng, fields: { ...draft.fields, googleMapsUrl: body.resolvedUrl ?? mapUrl } };
+      const located: Draft = {
+        ...draft,
+        lat: body.lat,
+        lng: body.lng,
+        city: draft.city || body.city || '',
+        district: draft.district || body.district || '',
+        fields: { ...draft.fields, googleMapsUrl: body.resolvedUrl ?? mapUrl },
+      };
+      return { ...located, title: located.titleTouched ? located.title : autoTitle(located, inferTitleTypeLabel(rawText, located)) };
     }
   } catch {
     // Keep the listing usable even if Google short-link resolution is temporarily unavailable.
   }
+  if (direct) return { ...draft, lat: direct.lat, lng: direct.lng, fields: { ...draft.fields, googleMapsUrl: mapUrl } };
   return { ...draft, fields: { ...draft.fields, googleMapsUrl: mapUrl } };
 }
 
@@ -126,12 +134,15 @@ export function QuickAddModal() {
       if (analysisRunRef.current !== runId) return;
       setDraft((current) => {
         if (current.rawText !== rawText || (current.lat !== undefined && current.lng !== undefined)) return current;
-        return {
+        const located: Draft = {
           ...current,
           lat: pinned.lat,
           lng: pinned.lng,
+          city: current.city || pinned.city,
+          district: current.district || pinned.district,
           fields: { ...current.fields, ...(pinned.fields.googleMapsUrl ? { googleMapsUrl: pinned.fields.googleMapsUrl } : {}) },
         };
+        return { ...located, title: located.titleTouched ? located.title : autoTitle(located, inferTitleTypeLabel(rawText, located)) };
       });
     }).catch(() => undefined);
   };
@@ -215,12 +226,22 @@ export function QuickAddModal() {
       try {
         const serverData = await extractPropertyWithServerAI(text);
         if (analysisRunRef.current !== runId) return;
+        if (serverData.analysisSource === 'local') {
+          // The immediate deterministic result already contains the same local parser
+          // output. Do not replace it with an artificial "Gemini 55%" presentation.
+          toast.info('تعذر اتصال AI حالياً؛ تم إبقاء التحليل المحلي السريع للمراجعة.');
+          return;
+        }
         const aiParsed = parsedListingFromServerAI(serverData, quickAddDefaultKind);
         const aiDraft = draftFromParsed(aiParsed, source, text, quickAddDefaultKind);
+        if (localDraft.fields.locationKind && aiDraft.district === localDraft.district) {
+          aiDraft.fields = { ...aiDraft.fields, locationKind: localDraft.fields.locationKind };
+          aiDraft.title = autoTitle(aiDraft, inferTitleTypeLabel(text, aiDraft));
+        }
         setParsed(aiParsed);
         if (userEditedAnalysisRunRef.current !== runId) setDraft(aiDraft);
         attachMapPinInBackground(aiDraft, text, runId);
-        toast.success(serverData.analysisSource === 'local' ? 'تم التحليل محلياً. راجع البيانات قبل الحفظ.' : 'تم تحسين التحليل عبر AI.');
+        toast.success('تم تحسين التحليل عبر AI.');
       } catch {
         if (analysisRunRef.current === runId) toast.info('تم التحليل المحلي فورياً، ويمكنك متابعة المراجعة والحفظ.');
       } finally {
