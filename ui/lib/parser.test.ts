@@ -40,6 +40,12 @@ describe('parseListingText', () => {
     expect(parsed.priceBid).toBeUndefined();
   });
 
+  it('does not invent a city when the message only names a district', () => {
+    const parsed = parseListingText('مطلوب فيلا شراء في حي النخيل');
+    expect(parsed.city).toBe('');
+    expect(parsed.district).toBe('النخيل');
+  });
+
   it('keeps per-meter sale and bid rates separate from totals and extracts the map-ready land details', () => {
     const parsed = parseListingText(`للبيع أرض سكنية في حي الملقا بمدينة الرياض.
 المساحة 400 م².
@@ -98,6 +104,7 @@ https://wa.me/966505257656`);
 مباشر مع المالك`);
 
     expect(parsed.propertyType).toBe('land');
+    expect(parsed.city).toBe('ملهم');
     expect(parsed.fields).toMatchObject({ area: 900, planNo: '883', streetWidth: 20, frontages: 'جنوبية، غربية' });
     expect(parsed.priceAsk).toBe(750_000);
     expect(parsed.fields.offerCapacity).toBe('مباشر مع المالك');

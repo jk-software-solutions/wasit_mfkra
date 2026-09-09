@@ -57,7 +57,7 @@ export const emptyDraft = (kind: ListingKind, source: InputSource): Draft => ({
   refreshIntervalDays: getProfile().defaultReminderDays,
 });
 
-export function autoTitle(d: Pick<Draft, 'propertyType' | 'status' | 'district' | 'kind'>, typeOverride?: string): string {
+export function autoTitle(d: Pick<Draft, 'propertyType' | 'status' | 'district' | 'kind'> & { city?: string }, typeOverride?: string): string {
   const type = typeOverride?.trim() || PROPERTY_TYPE_LABELS[d.propertyType].split(' ')[0];
   const action =
     d.kind === 'offer'
@@ -65,7 +65,7 @@ export function autoTitle(d: Pick<Draft, 'propertyType' | 'status' | 'district' 
       : d.status === 'rent'
         ? 'استئجار'
         : 'شراء';
-  const place = d.district ? ` في حي ${d.district}` : '';
+  const place = d.district ? ` في حي ${d.district}` : d.city ? ` في ${d.city}` : '';
   return d.kind === 'offer' ? `${type} ${action}${place}` : `مطلوب ${type} ${action}${place}`;
 }
 

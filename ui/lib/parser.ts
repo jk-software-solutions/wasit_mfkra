@@ -207,6 +207,17 @@ export function parseListingText(raw: string): ParsedListing {
     }
   }
 
+  // A broker often names a town/locality without its parent region, e.g. "أرض في ملهم".
+  // Keep that explicit locality as the city value instead of falling back to the profile city.
+  if (!city) {
+    const localityMatch = flat.match(/(?:للبيع|للايجار|للإيجار|مطلوب|عرض|طلب)\s+(?:[^\s,،.؟!]+\s+){0,4}(?:في|بمدينة|مدينة)\s+([^\s,،.؟!]+)/);
+    const locality = localityMatch?.[1]?.trim();
+    if (locality && !/^(?:حي|منطقه|منطقة|قلب|الموقع|الشارع|شارع|طريق)$/.test(locality)) {
+      city = locality;
+      confidence.push(`المدينة/البلدة: ${city}`);
+    }
+  }
+
   // ---- area ----
   const areaMatch =
     flat.match(/مساح[هت][^0-9]{0,8}(\d[\d,.]*)/) ||

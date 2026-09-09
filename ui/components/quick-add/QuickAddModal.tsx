@@ -74,7 +74,9 @@ function draftFromParsed(parsed: ParsedListing, source: 'whatsapp' | 'voice', ra
     propertyType: parsed.propertyType,
     category: parsed.category,
     district: parsed.district,
-    city: parsed.city || base.city,
+    // A pasted/recorded ad must not inherit the broker profile city when the ad
+    // names another town or does not mention a city at all.
+    city: parsed.city,
     fields: parsed.fields,
     priceMode: parsed.priceMode,
     priceAmbiguous: parsed.priceAmbiguous,

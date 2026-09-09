@@ -183,7 +183,9 @@ function applyDeterministicGuards(aiValue: unknown, text: string) {
 
   // Explicit facts from the original message must win over an incomplete model response.
   // This is especially important when the AI provider is rate-limited or returns a weak guess.
-  if (local.city) source.city = local.city;
+  // Do not let the model invent a parent region (for example Riyadh) when the
+  // message names only an explicit town such as ملهم, or names no city at all.
+  source.city = local.city || null;
   if (local.district) source.districts = [local.district];
   if (local.kind) source.recordType = local.kind;
   if (local.kind === "offer") source.transactionType = local.status === "for_rent" ? "rent" : "sale";
