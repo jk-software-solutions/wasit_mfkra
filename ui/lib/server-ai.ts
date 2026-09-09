@@ -74,23 +74,24 @@ async function requestExtraction(text: string, timeoutMs: number): Promise<Serve
     });
   } catch (error) {
     const isTimeout = error instanceof DOMException && error.name === 'AbortError';
-    throw new AiExtractionRequestError(isTimeout ? 'انتهت مهلة التحليل عبر AI.' : 'تعذر الاتصال بخدمة التحليل عبر AI.', true);
+    throw new AiExtractionRequestError(isTimeout ? 'انتهت مهلة التحليل عبر AI.' : 'تعذر الاتصال بخدمة التحليل عبر AI.', !isTimeout);
   } finally {
     globalThis.clearTimeout(timeout);
   }
   const body = (await response.json().catch(() => null)) as (ServerPropertyData & { error?: string }) | null;
   if (!response.ok || !body) {
-    throw new AiExtractionRequestError(body?.error || 'تعذر تحليل النص عبر AI.', response.status === 429 || response.status >= 500);
+    throw new AiExtractionRequestError(body?.error || 'تعذر تحليل النص عبر AI.', response.status >= 500);
   }
   return body;
 }
 
-export async function extractPropertyWithServerAI(text: string, timeoutMs = 30_000): Promise<ServerPropertyData> {
+export async function extractPropertyWithServerAI(text: string, timeoutMs = 12_000): Promise<ServerPropertyData> {
   try {
     return await requestExtraction(text, timeoutMs);
   } catch (error) {
     if (!(error instanceof AiExtractionRequestError) || !error.retryable) throw error;
-    return requestExtraction(text, 20_000);
+    // Quota failures are non-retryable; transient network/server failures get one short retry.
+    return requestExtraction(text, Math.min(timeoutMs, 4_000));
   }
 }
 

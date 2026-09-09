@@ -10,6 +10,9 @@ import { getServerAiKey } from "@/lib/server-ai-keys";
 
 export const runtime = "nodejs";
 
+const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const DEFAULT_AI_TIMEOUT_MS = 12_000;
+
 const requestSchema = z.object({
   text: z.string().trim().min(1, "النص مطلوب.").max(6000, "النص طويل جداً. الحد الأقصى 6000 حرف."),
 });
@@ -57,6 +60,9 @@ type GeminiInteractionClient = {
         mime_type: "application/json";
         schema: unknown;
       };
+      generation_config?: {
+        thinking_level?: "low" | "medium" | "high";
+      };
     }): Promise<unknown>;
   };
   models?: {
@@ -67,6 +73,9 @@ type GeminiInteractionClient = {
         systemInstruction: string;
         responseMimeType: "application/json";
         responseSchema: unknown;
+        thinkingConfig?: {
+          thinkingLevel: "low" | "medium" | "high";
+        };
       };
     }): Promise<unknown>;
   };
@@ -172,24 +181,45 @@ function applyDeterministicGuards(aiValue: unknown, text: string) {
   const phone = local.contactNumber;
   if (phone) source.contactNumber = phone;
 
+  // Explicit facts from the original message must win over an incomplete model response.
+  // This is especially important when the AI provider is rate-limited or returns a weak guess.
+  if (local.city) source.city = local.city;
+  if (local.district) source.districts = [local.district];
+  if (local.kind) source.recordType = local.kind;
+  if (local.kind === "offer") source.transactionType = local.status === "for_rent" ? "rent" : "sale";
+  if (local.kind === "request") source.transactionType = local.status === "rent" ? "rent_request" : "buy";
+  if (local.category) source.category = local.category;
+
+  const normalizedText = text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+  const explicitType = /(?:^|\s)(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=\s|$|[،,.!?؟])/.test(normalizedText) || /مبن[ىي]\s+مكتبي/.test(normalizedText);
+  if (explicitType) {
+    source.propertyType = schemaPropertyType(local.propertyType);
+    if (localFields.customPropertyType) source.customPropertyType = localFields.customPropertyType;
+  }
+
   // These labels have unambiguous syntax, so deterministic extraction wins over an AI guess.
   const trustedFields = ["area", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "electricity", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome"];
   const fieldMap: Record<string, string> = { area: "area", streetWidth: "streetWidth", lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber", meterPrice: "pricePerMeter", frontages: "facades", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors", parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome" };
   for (const key of trustedFields) {
     const value = localFields[key];
-    if (value !== undefined) source[fieldMap[key] ?? key] = key === "frontages" && typeof value === "string" ? value.split(/[,،]/).map((item) => item.trim()).filter(Boolean) : value;
+    if (value !== undefined) {
+      source[fieldMap[key] ?? key] = key === "frontages" && typeof value === "string" ? value.split(/[,،]/).map((item) => item.trim()).filter(Boolean) : value;
+      if (key === "frontages" && typeof value === "string") source.facade = value;
+    }
   }
-  if (local.priceAsk !== undefined && !local.priceAmbiguous) source.price = local.priceAsk;
+  if (local.priceAsk !== undefined && !local.priceAmbiguous) {
+    if (local.kind === "request") source.maximumBudget = local.priceAsk;
+    else source.price = local.priceAsk;
+  }
   if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
-  if (/(?:^|\s)(?:ارض|الارض)(?=\s|$)/.test(text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه"))) source.propertyType = "residential_land";
-  if (!source.description || String(source.description).trim().length < 12) source.description = text.trim();
+  if (!source.description || String(source.description).trim().length < 12 || local.notes) source.description = local.notes?.trim() || text.trim();
   const capacity = text.match(/(?:العرض\s+)?(?:مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|مباشر)/i)?.[0];
   if (capacity) source.offerCapacity = capacity.trim();
   return source;
 }
 
 async function extractWithGemini(client: GoogleGenAI, text: string) {
-  const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
+  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   const typedClient = client as unknown as GeminiInteractionClient;
   const input = `النص العقاري:\n${text}`;
 
@@ -203,6 +233,7 @@ async function extractWithGemini(client: GoogleGenAI, text: string) {
         mime_type: "application/json",
         schema: propertyJsonSchema,
       },
+      generation_config: { thinking_level: "low" },
     });
   }
 
@@ -214,11 +245,30 @@ async function extractWithGemini(client: GoogleGenAI, text: string) {
         systemInstruction: SYSTEM_INSTRUCTION,
         responseMimeType: "application/json",
         responseSchema: propertyJsonSchema,
+        thinkingConfig: { thinkingLevel: "low" },
       },
     });
   }
 
   throw new Error("Gemini SDK does not expose a supported content method.");
+}
+
+function aiTimeoutMs() {
+  const configured = Number(process.env.AI_EXTRACTION_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured >= 3_000 && configured <= 30_000 ? configured : DEFAULT_AI_TIMEOUT_MS;
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guarded = Promise.resolve(promise);
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`AI extraction timed out after ${timeoutMs}ms.`)), timeoutMs);
+      guarded.then(resolve, reject);
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function POST(request: Request) {
@@ -246,7 +296,7 @@ export async function POST(request: Request) {
 
   try {
     const client = new GoogleGenAI({ apiKey });
-    const response = await extractWithGemini(client, parsedRequest.data.text);
+    const response = await withTimeout(extractWithGemini(client, parsedRequest.data.text), aiTimeoutMs());
     const responseText = extractResponseText(response);
 
     if (!responseText) {
@@ -255,7 +305,7 @@ export async function POST(request: Request) {
 
     const json = parseJsonResponse(responseText);
     const normalized = normalizePropertyData(applyDeterministicGuards(json, parsedRequest.data.text));
-    await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: process.env.GEMINI_MODEL || "gemini-3.6-flash" } });
+    await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL } });
     return NextResponse.json({ ...normalized, analysisSource: "gemini" });
   } catch (error) {
     const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 500) : "Unknown AI extraction failure";
@@ -264,7 +314,7 @@ export async function POST(request: Request) {
       userId: user?.id,
       type: "ai_extract_failed",
       entityType: "ai",
-      metadata: { model: process.env.GEMINI_MODEL || "gemini-3.6-flash", reason },
+      metadata: { model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL, reason },
     });
     return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
   }

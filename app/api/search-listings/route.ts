@@ -58,7 +58,7 @@ export async function POST(request: Request) {
   try {
     const client = new GoogleGenAI({ apiKey });
     const result = await client.models.generateContent({
-      model: process.env.GEMINI_MODEL || 'gemini-3.6-flash',
+      model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
       contents: `عبارة البحث: ${payload.data.query}`,
       config: {
         systemInstruction: 'حول البحث العقاري العربي، بما في ذلك اللهجة السعودية، إلى فلاتر دقيقة. لا تضف قيمة لم يذكرها المستخدم. افهم من/إلى، حدود، ما يتجاوز، يبي، يدور، والأرقام العربية.',

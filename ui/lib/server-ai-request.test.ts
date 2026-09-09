@@ -23,4 +23,14 @@ describe('extractPropertyWithServerAI', () => {
     await expect(extractPropertyWithServerAI('أرض للبيع', 100)).resolves.toMatchObject({ area: 400 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('does not retry a quota response', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'تم تجاوز حصة Gemini.' }), { status: 429 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(extractPropertyWithServerAI('أرض للبيع', 100)).rejects.toThrow('تم تجاوز حصة Gemini');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

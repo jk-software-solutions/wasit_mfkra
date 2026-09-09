@@ -220,7 +220,7 @@ export function QuickAddModal() {
         attachMapPinInBackground(aiDraft, text, runId);
         toast.success(serverData.analysisSource === 'local' ? 'تم التحليل محلياً. راجع البيانات قبل الحفظ.' : 'تم تحسين التحليل عبر AI.');
       } catch {
-        if (analysisRunRef.current === runId) toast.info('اكتمل التحليل المحلي، وتعذر تحسينه عبر AI حالياً.');
+        if (analysisRunRef.current === runId) toast.info('تم التحليل المحلي فورياً، ويمكنك متابعة المراجعة والحفظ.');
       } finally {
         if (analysisRunRef.current === runId) setAiProgress('');
       }
