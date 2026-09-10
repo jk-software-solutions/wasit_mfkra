@@ -193,6 +193,19 @@ async function extractWithGemini(client: GoogleGenAI, text: string) {
   const typedClient = client as unknown as GeminiInteractionClient;
   const input = buildGeminiExtractionInput(text);
 
+  if (typedClient.models?.generateContent) {
+    return typedClient.models.generateContent({
+      model,
+      contents: input,
+      config: {
+        systemInstruction: SYSTEM_INSTRUCTION,
+        responseMimeType: "application/json",
+        responseSchema: propertyJsonSchema,
+        thinkingConfig: { thinkingLevel: "low" },
+      },
+    });
+  }
+
   if (typedClient.interactions?.create) {
     return typedClient.interactions.create({
       model,
@@ -204,19 +217,6 @@ async function extractWithGemini(client: GoogleGenAI, text: string) {
         schema: propertyJsonSchema,
       },
       generation_config: { thinking_level: "low" },
-    });
-  }
-
-  if (typedClient.models?.generateContent) {
-    return typedClient.models.generateContent({
-      model,
-      contents: input,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        responseMimeType: "application/json",
-        responseSchema: propertyJsonSchema,
-        thinkingConfig: { thinkingLevel: "low" },
-      },
     });
   }
 
