@@ -51,6 +51,7 @@ export function normalizePropertyData(input: unknown): PropertyData {
     customPropertyType: scalarToNullableString(source.customPropertyType),
     city: scalarToNullableString(source.city),
     districts: stringList(source.districts),
+    locationKind: source.locationKind === 'scheme' ? 'scheme' : null,
     area: scalarToNullableNumber(source.area),
     minimumArea: scalarToNullableNumber(source.minimumArea),
     maximumArea: scalarToNullableNumber(source.maximumArea),

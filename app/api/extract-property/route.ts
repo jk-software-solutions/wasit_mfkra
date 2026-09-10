@@ -7,6 +7,7 @@ import { normalizePropertyData } from "@/lib/normalize-property-data";
 import { parseListingText } from "@/ui/lib/parser";
 import { propertyJsonSchema } from "@/lib/property-schema";
 import { getServerAiKey } from "@/lib/server-ai-keys";
+import { applyDeterministicGuards, buildGeminiExtractionInput, schemaPropertyType } from "@/lib/property-ai-extraction";
 
 export const runtime = "nodejs";
 
@@ -19,7 +20,23 @@ const requestSchema = z.object({
   text: z.string().trim().min(1, "النص مطلوب.").max(6000, "النص طويل جداً. الحد الأقصى 6000 حرف."),
 });
 
-const SYSTEM_INSTRUCTION = `You are a strict Saudi real-estate message parser. Understand Modern Standard Arabic and Saudi broker dialect, including informal WhatsApp and spoken phrasing.
+const SYSTEM_INSTRUCTION = `You are the production extraction engine for a Saudi real-estate broker platform. Extract a single WhatsApp or voice-transcript message into the supplied JSON schema with maximum factual accuracy. Understand Modern Standard Arabic and Saudi broker dialect, spelling mistakes, missing punctuation, Arabic-Indic digits, and shorthand.
+
+Method, in order:
+1. Read the original broker message line by line. It is the only source of truth.
+2. Use the machine-detected facts only as a cross-check so explicit facts are not missed. If a hint conflicts with the original message, trust the original message.
+3. Populate a field only when the message supports it. Do not turn a municipality, nearby city, map-provider label, or assumption into a city/district.
+4. Preserve every meaningful detail that has no dedicated field inside description. Do not shorten away income, occupancy, payment, condition, services, counts, dates, broker comments, or wording that changes the commercial meaning.
+
+Critical Saudi examples:
+- "وصل السوم مليون و150 ألف" means priceBid = 1150000, never 150000.
+- "السوم / 500" in a property offer means priceBid = 500000 unless a per-meter unit is explicitly present.
+- "البيع فرق السوم" does not state a total sale price; keep price null and retain the phrase in description.
+- "مخطط الخير" is a scheme locality: put "الخير" in districts and locationKind = "scheme". Do not invent Riyadh or any municipality as city.
+- If the message says "للبيع أرض في ملهم", propertyType is land and city is "ملهم". Preserve the exact locality instead of replacing it with its parent region.
+- An explicit land context (plan, plot, dimensions, area, street) can classify a property as land only when the message does not explicitly name another property type.
+- "الدخل السنوي 133 ألف" means annualIncome = 133000. Monthly income stays in description unless a dedicated field exists.
+- A phone, plan number, plot number, block number, area, street width, or license number is never a price.
 
 Core classification:
 - "للبيع", "للإيجار", "عندي", "متوفر", "الحد", and "السوم" normally describe an offer.
@@ -118,14 +135,6 @@ function parseJsonResponse(value: string): unknown {
   return JSON.parse(cleaned);
 }
 
-function schemaPropertyType(value: string) {
-  const map: Record<string, string> = {
-    land: "residential_land", villa: "villa", apartment: "apartment", building: "building", block: "block",
-    warehouse: "warehouse", rest_house: "rest_house", office: "office", shop: "shop", farm: "farm", tower: "tower", floor: "floor", other: "other",
-  };
-  return map[value] ?? "other";
-}
-
 function localFallback(text: string) {
   const parsed = parseListingText(text);
   const fields = parsed.fields;
@@ -137,6 +146,7 @@ function localFallback(text: string) {
     category: parsed.category ?? null,
     city: parsed.city || null,
     districts: parsed.district ? [parsed.district] : [],
+    locationKind: fields.locationKind === "scheme" ? "scheme" : null,
     area: fields.area ?? null,
     minimumArea: fields.areaMin ?? null,
     maximumArea: fields.areaMax ?? null,
@@ -176,56 +186,10 @@ function localFallback(text: string) {
   });
 }
 
-function applyDeterministicGuards(aiValue: unknown, text: string) {
-  const source = aiValue && typeof aiValue === "object" ? { ...(aiValue as Record<string, unknown>) } : {};
-  const local = parseListingText(text);
-  const localFields = local.fields;
-  const phone = local.contactNumber;
-  if (phone) source.contactNumber = phone;
-
-  // Explicit facts from the original message must win over an incomplete model response.
-  // This is especially important when the AI provider is rate-limited or returns a weak guess.
-  // Do not let the model invent a parent region (for example Riyadh) when the
-  // message names only an explicit town such as ملهم, or names no city at all.
-  source.city = local.city || null;
-  if (local.district) source.districts = [local.district];
-  if (local.kind) source.recordType = local.kind;
-  if (local.kind === "offer") source.transactionType = local.status === "for_rent" ? "rent" : "sale";
-  if (local.kind === "request") source.transactionType = local.status === "rent" ? "rent_request" : "buy";
-  if (local.category) source.category = local.category;
-
-  const normalizedText = text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
-  const explicitType = /(?:^|\s)(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=\s|$|[،,.!?؟])/.test(normalizedText) || /مبن[ىي]\s+مكتبي/.test(normalizedText);
-  if (explicitType) {
-    source.propertyType = schemaPropertyType(local.propertyType);
-    if (localFields.customPropertyType) source.customPropertyType = localFields.customPropertyType;
-  }
-
-  // These labels have unambiguous syntax, so deterministic extraction wins over an AI guess.
-  const trustedFields = ["area", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "electricity", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome"];
-  const fieldMap: Record<string, string> = { area: "area", streetWidth: "streetWidth", lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber", meterPrice: "pricePerMeter", frontages: "facades", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors", parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome" };
-  for (const key of trustedFields) {
-    const value = localFields[key];
-    if (value !== undefined) {
-      source[fieldMap[key] ?? key] = key === "frontages" && typeof value === "string" ? value.split(/[,،]/).map((item) => item.trim()).filter(Boolean) : value;
-      if (key === "frontages" && typeof value === "string") source.facade = value;
-    }
-  }
-  if (local.priceAsk !== undefined && !local.priceAmbiguous) {
-    if (local.kind === "request") source.maximumBudget = local.priceAsk;
-    else source.price = local.priceAsk;
-  }
-  if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
-  if (!source.description || String(source.description).trim().length < 12 || local.notes) source.description = local.notes?.trim() || text.trim();
-  const capacity = text.match(/(?:العرض\s+)?(?:مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|مباشر)/i)?.[0];
-  if (capacity) source.offerCapacity = capacity.trim();
-  return source;
-}
-
 async function extractWithGemini(client: GoogleGenAI, text: string) {
   const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
   const typedClient = client as unknown as GeminiInteractionClient;
-  const input = `النص العقاري:\n${text}`;
+  const input = buildGeminiExtractionInput(text);
 
   if (typedClient.interactions?.create) {
     return typedClient.interactions.create({

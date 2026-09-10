@@ -10,6 +10,7 @@ export type ServerPropertyData = {
   category: PropertyCategory | null;
   city: string | null;
   districts: string[];
+  locationKind?: 'scheme' | null;
   area: number | null;
   minimumArea: number | null;
   maximumArea: number | null;
@@ -160,6 +161,7 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
   if (data.blockNumber) fields.blockNo = data.blockNumber;
   if (data.plotNumber) fields.plotNo = data.plotNumber;
   if (data.customPropertyType) fields.customPropertyType = data.customPropertyType;
+  if (data.locationKind === 'scheme') fields.locationKind = 'scheme';
   if (data.districts.length > 1) fields.preferredDistricts = data.districts.join('، ');
   if (data.technicalRequirements) fields.technicalRequirements = data.technicalRequirements;
   if (data.builtUpArea) fields.builtUpArea = data.builtUpArea;

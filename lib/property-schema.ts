@@ -5,6 +5,7 @@ export const transactionTypes = ['sale', 'rent', 'buy', 'rent_request'] as const
 export const propertyTypes = ['residential_land', 'commercial_land', 'villa', 'apartment', 'building', 'block', 'farm', 'office', 'shop', 'rest_house', 'floor', 'tower', 'warehouse', 'other'] as const;
 export const propertyCategories = ['residential', 'commercial', 'industrial', 'agricultural'] as const;
 export const priceTypes = ['net', 'negotiable', 'unknown'] as const;
+export const locationKinds = ['scheme'] as const;
 
 const optionalText = z.string().trim().min(1).nullable();
 const optionalNumber = z.number().finite().nonnegative().nullable();
@@ -14,7 +15,7 @@ const optionalInteger = z.number().int().positive().nullable();
 export const propertySchema = z.object({
   recordType: z.enum(recordTypes), transactionType: z.enum(transactionTypes).nullable(),
   propertyType: z.enum(propertyTypes).nullable(), customPropertyType: optionalText, category: z.enum(propertyCategories).nullable(),
-  city: optionalText, districts: z.array(z.string().trim().min(1)),
+  city: optionalText, districts: z.array(z.string().trim().min(1)), locationKind: z.enum(locationKinds).nullable(),
   area: optionalPositive, minimumArea: optionalPositive, maximumArea: optionalPositive,
   streetWidth: optionalPositive, facade: optionalText, facades: z.array(z.string().trim().min(1)),
   price: optionalNumber, priceBid: optionalNumber, maximumBudget: optionalNumber, pricePerMeter: optionalNumber, targetPricePerMeter: optionalNumber,
@@ -33,7 +34,7 @@ export type PropertyData = z.infer<typeof propertySchema>;
 
 export const defaultPropertyData: PropertyData = {
   recordType: 'offer', transactionType: null, propertyType: null, customPropertyType: null, category: null,
-  city: null, districts: [], area: null, minimumArea: null, maximumArea: null, streetWidth: null, facade: null, facades: [],
+  city: null, districts: [], locationKind: null, area: null, minimumArea: null, maximumArea: null, streetWidth: null, facade: null, facades: [],
   price: null, priceBid: null, maximumBudget: null, pricePerMeter: null, targetPricePerMeter: null, priceType: null,
   bedrooms: null, minimumBedrooms: null, bathrooms: null, propertyAge: null, maximumPropertyAge: null,
   licenseNumber: null, falLicenseNumber: null, advertisementNumber: null, contactNumber: null, description: null, offerCapacity: null,
@@ -55,7 +56,7 @@ export const propertyJsonSchema = {
     propertyType: { type: ['string', 'null'], enum: [...propertyTypes, null] },
     customPropertyType: { ...nullableString, description: 'Original visible property phrase for compound, dual, plural, or other types, such as مبنى مكتبي, برجين, شقتين, فلتين, عمارتين.' },
     category: { type: ['string', 'null'], enum: [...propertyCategories, null] },
-    city: { ...nullableString }, districts: { type: 'array', items: { type: 'string' }, description: 'All explicitly mentioned districts.' },
+    city: { ...nullableString }, districts: { type: 'array', items: { type: 'string' }, description: 'All explicitly mentioned districts.' }, locationKind: { type: ['string', 'null'], enum: [...locationKinds, null], description: 'scheme only when the locality is explicitly introduced as مخطط.' },
     area: { ...nullableNumber, description: 'Exact area only.' }, minimumArea: { ...nullableNumber }, maximumArea: { ...nullableNumber },
     streetWidth: { ...nullableNumber }, facade: { ...nullableString }, facades: { type: 'array', items: { type: 'string' } },
     price: { ...nullableNumber, description: 'Total selling/rental limit price, never price per meter.' },
@@ -81,5 +82,5 @@ export const propertyJsonSchema = {
     annualIncome: { ...nullableNumber, description: 'Explicit annual rental income / الدخل السنوي.' },
     missingFields: { type: 'array', items: { type: 'string' } }, confidence: { type: 'number', minimum: 0, maximum: 1 },
   },
-  required: ['recordType', 'transactionType', 'propertyType', 'customPropertyType', 'category', 'city', 'districts', 'area', 'minimumArea', 'maximumArea', 'streetWidth', 'facade', 'facades', 'price', 'priceBid', 'maximumBudget', 'pricePerMeter', 'targetPricePerMeter', 'priceType', 'bedrooms', 'minimumBedrooms', 'bathrooms', 'propertyAge', 'maximumPropertyAge', 'licenseNumber', 'falLicenseNumber', 'advertisementNumber', 'contactNumber', 'description', 'offerCapacity', 'lengths', 'planNumber', 'blockNumber', 'plotNumber', 'ownerName', 'clientName', 'technicalRequirements', 'builtUpArea', 'floors', 'basementFloors', 'parkingPerBasement', 'parkingTotal', 'rentalOfferAmount', 'occupancyStatus', 'finishing', 'conversionPotential', 'transferTaxNote', 'annualIncome', 'missingFields', 'confidence'],
+  required: ['recordType', 'transactionType', 'propertyType', 'customPropertyType', 'category', 'city', 'districts', 'locationKind', 'area', 'minimumArea', 'maximumArea', 'streetWidth', 'facade', 'facades', 'price', 'priceBid', 'maximumBudget', 'pricePerMeter', 'targetPricePerMeter', 'priceType', 'bedrooms', 'minimumBedrooms', 'bathrooms', 'propertyAge', 'maximumPropertyAge', 'licenseNumber', 'falLicenseNumber', 'advertisementNumber', 'contactNumber', 'description', 'offerCapacity', 'lengths', 'planNumber', 'blockNumber', 'plotNumber', 'ownerName', 'clientName', 'technicalRequirements', 'builtUpArea', 'floors', 'basementFloors', 'parkingPerBasement', 'parkingTotal', 'rentalOfferAmount', 'occupancyStatus', 'finishing', 'conversionPotential', 'transferTaxNote', 'annualIncome', 'missingFields', 'confidence'],
 } as const;
