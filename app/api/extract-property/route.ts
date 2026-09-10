@@ -12,7 +12,9 @@ import { applyDeterministicGuards, buildGeminiExtractionInput, schemaPropertyTyp
 export const runtime = "nodejs";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const DEFAULT_AI_TIMEOUT_MS = 12_000;
+// Gemini structured Arabic extraction can take longer than a plain text reply.
+// Keep the broker-facing wait bounded, but allow one complete model response.
+const DEFAULT_AI_TIMEOUT_MS = 25_000;
 const AI_QUOTA_COOLDOWN_MS = 60_000;
 let quotaCooldownUntil = 0;
 

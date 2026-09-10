@@ -86,7 +86,7 @@ async function requestExtraction(text: string, timeoutMs: number): Promise<Serve
   return body;
 }
 
-export async function extractPropertyWithServerAI(text: string, timeoutMs = 12_000): Promise<ServerPropertyData> {
+export async function extractPropertyWithServerAI(text: string, timeoutMs = 27_000): Promise<ServerPropertyData> {
   try {
     return await requestExtraction(text, timeoutMs);
   } catch (error) {
