@@ -30,6 +30,14 @@ function isUsableAiDescription(value: unknown, text: string): value is string {
   return !source.includes(normalizedDescription);
 }
 
+function polishAiDescription(value: string) {
+  return value
+    .trim()
+    // Correct a frequent colloquial-model typo without changing any property fact.
+    .replace(/برض(?=\s+\d)/g, "بعرض")
+    .replace(/\s+/g, " ");
+}
+
 /** A clear fallback note when an AI provider is temporarily unavailable. */
 export function formatProfessionalDescription(text: string, parsed: ParsedListing = parseListingText(text)) {
   const fields = parsed.fields;
@@ -177,7 +185,7 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   // Let AI compose a different, polished note for each listing. The local
   // summary is only a safe fallback for unavailable AI or copied raw text.
   source.description = isUsableAiDescription(source.description, text)
-    ? source.description.trim()
+    ? polishAiDescription(source.description)
     : formatProfessionalDescription(text, local);
   if (localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
   return source;
