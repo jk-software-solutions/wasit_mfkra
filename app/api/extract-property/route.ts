@@ -12,6 +12,7 @@ export const runtime = "nodejs";
 const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
 const DEFAULT_GEMINI_FALLBACK_MODELS: string[] = [];
 const MAX_TEMPORARY_MODEL_ATTEMPTS = 2;
+const MODEL_REQUEST_TIMEOUT_MS = 20_000;
 // Gemini structured Arabic extraction can take longer than a plain text reply.
 // Keep the broker-facing wait bounded, but allow one complete model response.
 const DEFAULT_AI_TIMEOUT_MS = 25_000;
@@ -65,7 +66,7 @@ Safety:
 - Unknown scalar fields must be null and unknown lists must be empty.
 - missingFields must name important review items that are absent or genuinely ambiguous.
 - description must be concise Arabic and faithful to the message, with no marketing inventions.
-- Write description as a polished Arabic broker note of one to four sentences. Rephrase the facts naturally; do not copy lines from the source message or repeat raw URLs, phone numbers, field labels, or decorative marks.
+- Write description as a polished Arabic broker note of one to three concise sentences. Rephrase the facts naturally; do not copy lines from the source message or repeat raw URLs, phone numbers, field labels, or decorative marks.
 - Never put a phone number, plan number, plot number, block number, or street width into price, priceBid, pricePerMeter, or area. A phone is contactNumber only.
 - Keep all uncategorized facts in description. Keep the original message available for review; do not discard lines because their formatting is poor.
 - Extract offerCapacity when the message says مباشر، مع المالك، مع الوكيل، مع وسيط, or equivalent.
@@ -155,7 +156,7 @@ async function invokeGeminiModel(apiKey: string, model: string, input: string) {
       contents: [{ parts: [{ text: input }] }],
       generationConfig: {
         temperature: 0,
-        maxOutputTokens: 2_048,
+        maxOutputTokens: 1_024,
         responseMimeType: "application/json",
         thinkingConfig: { thinkingLevel: "minimal" },
       },
@@ -176,7 +177,7 @@ async function extractWithGemini(apiKey: string, text: string) {
   for (const model of modelCandidates()) {
     for (let attempt = 0; attempt < MAX_TEMPORARY_MODEL_ATTEMPTS; attempt += 1) {
       try {
-        const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), 9_000);
+        const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), MODEL_REQUEST_TIMEOUT_MS);
         return { responseText, model };
       } catch (error) {
         lastError = error;
