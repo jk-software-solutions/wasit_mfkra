@@ -158,4 +158,27 @@ http://wa.me/+966556540123`);
     expect(parsed.contactNumber).toBe('966556540123');
     expect(parsed.contactName).toBe('سعود الشدادي');
   });
+
+  it('keeps a detailed apartment sale as an offer when its asking price starts with مطلوب', () => {
+    const parsed = parseListingText(`مع المباشر - حي الرمال
+مجمع الرمز (كمباوند)
+شقق مودرن
+مساحه في الصك ١٤٦
+مساحه اجماليه مع المدخل الخاص والحديقه ٢٠٤
+دور ارضي
+٣ غرف نوم
+٣ حمامات
+البيع كل الشقه بالاثاث
+مطلوب
+مليون و100 الف
+قابل للتفاوض`);
+
+    expect(parsed.kind).toBe('offer');
+    expect(parsed.status).toBe('for_sale');
+    expect(parsed.propertyType).toBe('apartment');
+    expect(parsed.category).toBe('residential');
+    expect(parsed.district).toBe('الرمال');
+    expect(parsed.fields).toMatchObject({ area: 146, bedrooms: 3, bathrooms: 3, offerCapacity: 'مع المباشر' });
+    expect(parsed.priceAsk).toBe(1_100_000);
+  });
 });

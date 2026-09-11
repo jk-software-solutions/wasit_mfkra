@@ -169,7 +169,11 @@ export function parseListingText(raw: string): ParsedListing {
   const contactNumber = extractSaudiPhone(flat);
 
   // ---- kind & status ----
-  const isRequest = /مطلوب|ابحث|ابغي|أبحث|محتاج|زبون\s+(?:يبي|يدور)|عميل\s+(?:يبي|يدور)|يبي|يدور|نبحث\s+عن/.test(flat);
+  // "مطلوب مليون" is commonly the seller's asking price. Treat an explicit
+  // sale/rent offer in a detailed ad as authoritative over that price wording.
+  const hasOfferIntent = /(?:للبيع|البيع\s+(?:كل|ب|مع|شامل|غير\s+شامل)|للايجار|للإيجار|تاجير|تأجير)/.test(flat);
+  const hasRequestIntent = /(?:مطلوب\s+(?:شراء|استئجار|ايجار|إيجار|فيلا|شقه|شقة|ارض|أرض|دور|عماره|عمارة)|ابحث|ابغي|أبحث|محتاج|زبون\s+(?:يبي|يدور)|عميل\s+(?:يبي|يدور)|يبي|يدور|نبحث\s+عن)/.test(flat);
+  const isRequest = hasRequestIntent && !hasOfferIntent;
   const kind: ListingKind = isRequest ? 'request' : 'offer';
   let status: string;
   if (isRequest) {
@@ -197,7 +201,15 @@ export function parseListingText(raw: string): ParsedListing {
     propertyType = 'land';
   }
   confidence.push('تم التعرف على نوع العقار');
-  const category: PropertyCategory | undefined = /تجاري/.test(flat) ? 'commercial' : /صناعي/.test(flat) ? 'industrial' : /زراعي/.test(flat) ? 'agricultural' : /سكني/.test(flat) ? 'residential' : undefined;
+  const category: PropertyCategory | undefined = /تجاري/.test(flat)
+    ? 'commercial'
+    : /صناعي/.test(flat)
+      ? 'industrial'
+      : /زراعي/.test(flat)
+        ? 'agricultural'
+        : /سكني/.test(flat) || ['villa', 'apartment', 'floor'].includes(propertyType)
+          ? 'residential'
+          : undefined;
   const offerCapacityMatch = flat.match(/(العرض\s+للمشتري|مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|للمشتري|مباشر)/);
   if (offerCapacityMatch) fields.offerCapacity = offerCapacityMatch[1];
 
@@ -207,7 +219,7 @@ export function parseListingText(raw: string): ParsedListing {
   if (districtMatch) {
     district = districtMatch[1].trim().replace(/^[\s,.-]+|[\s,.-]+$/g, '');
     // stop at first known keyword boundary
-    const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر', 'شمال', 'جنوب', 'شرق', 'غرب', 'طريق', 'بمدينه', 'بالمدينه', 'مدينة', 'مدينه', 'بالرياض'];
+    const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر', 'شمال', 'جنوب', 'شرق', 'غرب', 'طريق', 'بمدينه', 'بالمدينه', 'مدينة', 'مدينه', 'بالرياض', 'مجمع', 'كمباوند', 'شقه', 'شقة', 'شقق', 'فيلا', 'دور'];
     for (const sw of stopWords) {
       const idx = district.indexOf(' ' + sw);
       if (idx > 0) district = district.slice(0, idx);
@@ -272,7 +284,7 @@ export function parseListingText(raw: string): ParsedListing {
 
   // ---- area ----
   const areaMatch =
-    flat.match(/مساح[هت][^0-9]{0,8}(\d[\d,.]*)/) ||
+    flat.match(/مساح[هت][^0-9]{0,24}(\d[\d,.]*)/) ||
     flat.match(/(\d[\d,.]*)\s*متر(?:\s*مربع)?/) ||
     flat.match(/(\d[\d,.]*)\s*م\b/);
   if (areaMatch) {
@@ -303,6 +315,11 @@ export function parseListingText(raw: string): ParsedListing {
   // ---- age ----
   const ageMatch = flat.match(/عمر(?:ها|ه)?\s*(?:العقار\s*)?(\d{1,3})/) || flat.match(/العمر\s*(\d{1,3})/);
   if (ageMatch) fields[isRequest && /لا\s*(?:يتجاوز|يزيد)/.test(flat) ? 'maxAge' : 'age'] = parseInt(ageMatch[1], 10);
+
+  const bedroomsMatch = flat.match(/(\d{1,2})\s*(?:غرف(?:ه|ة)?(?:\s+نوم)?|غرف\s+نوم)/);
+  if (bedroomsMatch) fields.bedrooms = parseInt(bedroomsMatch[1], 10);
+  const bathroomsMatch = flat.match(/(\d{1,2})\s*(?:حمام(?:ات)?|دورات?\s+مياه)/);
+  if (bathroomsMatch) fields.bathrooms = parseInt(bathroomsMatch[1], 10);
 
   const directions = [
     [/شمالي(?:ه|ة)?/, 'شمالية'],
@@ -394,7 +411,12 @@ export function parseListingText(raw: string): ParsedListing {
   let priceAmbiguous = false;
 
   const bidAmount = labeledPropertyPrice(flat, /(?:وصل(?:ت)?\s+السوم|السوم\s+(?:وصل|واصل)|سوم|شور|شورى|شوري|سيمت|وصلت|وصل|واصل|مسوم|سومت)/);
-  const askAmount = labeledPropertyPrice(flat, /(?:سعر\s+البيع|سعر\s+الحد|الحد|الصافي|صافي|السعر|البيع|فرص[هة])/);
+  const askAmount = labeledPropertyPrice(
+    flat,
+    hasOfferIntent
+      ? /(?:سعر\s+البيع|سعر\s+الحد|الحد|الصافي|صافي|السعر|البيع|مطلوب|فرص[هة])/
+      : /(?:سعر\s+البيع|سعر\s+الحد|الحد|الصافي|صافي|السعر|البيع|فرص[هة])/,
+  );
 
   if (bidAmount !== undefined && !isPhoneLike(bidAmount, contactNumber)) {
     priceBid = bidAmount;
