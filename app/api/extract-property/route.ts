@@ -10,7 +10,8 @@ import { applyDeterministicGuards, buildGeminiExtractionInput, formatProfessiona
 export const runtime = "nodejs";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
-const DEFAULT_GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+const DEFAULT_GEMINI_FALLBACK_MODELS: string[] = [];
+const MAX_TEMPORARY_MODEL_ATTEMPTS = 2;
 // Gemini structured Arabic extraction can take longer than a plain text reply.
 // Keep the broker-facing wait bounded, but allow one complete model response.
 const DEFAULT_AI_TIMEOUT_MS = 25_000;
@@ -173,12 +174,17 @@ async function extractWithGemini(apiKey: string, text: string) {
   const input = buildGeminiExtractionInput(text);
   let lastError: unknown;
   for (const model of modelCandidates()) {
-    try {
-      const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), 9_000);
-      return { responseText, model };
-    } catch (error) {
-      lastError = error;
-      if (!isTemporaryProviderError(error)) throw error;
+    for (let attempt = 0; attempt < MAX_TEMPORARY_MODEL_ATTEMPTS; attempt += 1) {
+      try {
+        const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), 9_000);
+        return { responseText, model };
+      } catch (error) {
+        lastError = error;
+        if (!isTemporaryProviderError(error) || attempt === MAX_TEMPORARY_MODEL_ATTEMPTS - 1) break;
+        // Gemini's high-demand responses are transient; one brief retry is more
+        // reliable than immediately presenting the lower-confidence local parser.
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      }
     }
   }
   throw lastError ?? new Error("Gemini did not return a response.");
