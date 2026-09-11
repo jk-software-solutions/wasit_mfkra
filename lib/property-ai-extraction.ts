@@ -1,4 +1,4 @@
-import { normalizeArabic, parseListingText } from "@/ui/lib/parser";
+import { normalizeArabic, parseListingText, type ParsedListing } from "@/ui/lib/parser";
 
 const explicitPropertyPattern = /(?:^|\s)(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=\s|$|[،,.!?؟])/;
 const landStructurePattern = /(?:مخطط|رقم\s*المخطط|رقم\s*القطع[ههة]|الاطوال|الأطوال|الاضلاع|الأضلاع)/;
@@ -13,6 +13,50 @@ export function schemaPropertyType(value: string) {
 
 function normalizedSource(text: string) {
   return normalizeArabic(text).replace(/\s+/g, " ").trim();
+}
+
+function formatAmount(value: number) {
+  return value.toLocaleString("en-US");
+}
+
+function isUsableAiDescription(value: unknown, text: string): value is string {
+  if (typeof value !== "string") return false;
+  const description = value.trim();
+  if (description.length < 24 || description.length > 1_200) return false;
+  if (/https?:\/\/|(?:\+?966|05)\d[\d\s-]{7,}/i.test(description)) return false;
+
+  const source = normalizedSource(text);
+  const normalizedDescription = normalizedSource(description);
+  return !source.includes(normalizedDescription);
+}
+
+/** A clear fallback note when an AI provider is temporarily unavailable. */
+export function formatProfessionalDescription(text: string, parsed: ParsedListing = parseListingText(text)) {
+  const fields = parsed.fields;
+  const typeLabels: Record<string, string> = {
+    land: "أرض", villa: "فيلا", apartment: "شقة", building: "عمارة", block: "بلك",
+    warehouse: "مستودع", rest_house: "استراحة", office: "مكتب", shop: "محل", farm: "مزرعة", tower: "برج", floor: "دور",
+  };
+  const type = typeLabels[parsed.propertyType] || "عقار";
+  const status = parsed.kind === "request" ? (parsed.status === "rent" ? "مطلوب للاستئجار" : "مطلوب للشراء") : (parsed.status === "for_rent" ? "للإيجار" : "للبيع");
+  const locality = [parsed.district && `حي ${parsed.district}`, parsed.city && `مدينة ${parsed.city}`].filter(Boolean).join("، ");
+  const sentences: string[] = [`${type} ${status}${locality ? ` في ${locality}` : ""}.`];
+
+  if (typeof fields.area === "number") sentences.push(`المساحة ${formatAmount(fields.area)} م².`);
+  if (typeof fields.plotNo === "string") sentences.push(`رقم القطعة ${fields.plotNo}.`);
+  if (typeof fields.planNo === "string") sentences.push(`رقم المخطط ${fields.planNo}.`);
+  if (typeof fields.streetWidth === "number") {
+    sentences.push(/على\s+شارعين/.test(normalizedSource(text)) ? `تقع على شارعين بعرض ${formatAmount(fields.streetWidth)} م.` : `عرض الشارع ${formatAmount(fields.streetWidth)} م.`);
+  }
+  if (parsed.priceAsk !== undefined) sentences.push(`السعر المطلوب ${formatAmount(parsed.priceAsk)} ر.س.`);
+  if (parsed.priceBid !== undefined) sentences.push(`السوم ${formatAmount(parsed.priceBid)} ر.س.`);
+  if (typeof fields.meterPrice === "number") sentences.push(`سعر المتر ${formatAmount(fields.meterPrice)} ر.س.`);
+  if (typeof fields.annualIncome === "number") sentences.push(`الدخل السنوي ${formatAmount(fields.annualIncome)} ر.س.`);
+  if (typeof fields.advertisementNo === "string") sentences.push(`رقم العرض ${fields.advertisementNo}.`);
+  if (typeof fields.offerCapacity === "string") sentences.push(`${fields.offerCapacity}.`);
+  if (/https?:\/\//i.test(text)) sentences.push("الموقع مرفق للمراجعة.");
+
+  return [...new Set(sentences)].join(" ");
 }
 
 function propertyTypeIsExplicit(text: string) {
@@ -62,7 +106,7 @@ export function buildGeminiExtractionInput(text: string) {
     meterPrice: "pricePerMeter", frontages: "facades", bedrooms: "bedrooms", bathrooms: "bathrooms",
     age: "propertyAge", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors",
     parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome",
-    offerCapacity: "offerCapacity",
+    offerCapacity: "offerCapacity", advertisementNo: "advertisementNumber",
   };
   for (const [field, target] of Object.entries(fieldMap)) {
     const value = fields[field];
@@ -93,21 +137,21 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   if (local.kind) source.recordType = local.kind;
   if (local.kind === "offer") source.transactionType = local.status === "for_rent" ? "rent" : "sale";
   if (local.kind === "request") source.transactionType = local.status === "rent" ? "rent_request" : "buy";
-  if (local.category) source.category = local.category;
+  source.category = local.category ?? null;
 
   if (propertyTypeIsExplicit(text)) {
     source.propertyType = schemaPropertyType(local.propertyType);
     if (localFields.customPropertyType) source.customPropertyType = localFields.customPropertyType;
   }
 
-  const trustedFields = ["area", "areaMin", "areaMax", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "bedrooms", "bathrooms", "age", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome", "offerCapacity"];
+  const trustedFields = ["area", "areaMin", "areaMax", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "bedrooms", "bathrooms", "age", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome", "offerCapacity", "advertisementNo"];
   const fieldMap: Record<string, string> = {
     area: "area", areaMin: "minimumArea", areaMax: "maximumArea", streetWidth: "streetWidth",
     lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber",
     meterPrice: "pricePerMeter", frontages: "facades", bedrooms: "bedrooms", bathrooms: "bathrooms",
     age: "propertyAge", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors",
     parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome",
-    offerCapacity: "offerCapacity",
+    offerCapacity: "offerCapacity", advertisementNo: "advertisementNumber",
   };
   for (const key of trustedFields) {
     const value = localFields[key];
@@ -125,9 +169,16 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
   if (/البيع\s+فرق\s+السوم/.test(normalizedSource(text))) source.price = null;
 
-  // The review notes must retain every line, even when Gemini provides a
-  // shorter prose summary. This keeps unmodelled broker facts available.
-  source.description = local.notes?.trim() || text.trim();
+  if (local.contactName) {
+    if (local.kind === "offer") source.ownerName = local.contactName;
+    else source.clientName = local.contactName;
+  }
+
+  // Let AI compose a different, polished note for each listing. The local
+  // summary is only a safe fallback for unavailable AI or copied raw text.
+  source.description = isUsableAiDescription(source.description, text)
+    ? source.description.trim()
+    : formatProfessionalDescription(text, local);
   if (localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
   return source;
 }

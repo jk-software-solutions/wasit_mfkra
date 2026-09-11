@@ -1,17 +1,16 @@
-import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
 import { logAppEvent } from "@/lib/events";
 import { normalizePropertyData } from "@/lib/normalize-property-data";
 import { parseListingText } from "@/ui/lib/parser";
-import { propertyJsonSchema } from "@/lib/property-schema";
 import { getServerAiKey } from "@/lib/server-ai-keys";
-import { applyDeterministicGuards, buildGeminiExtractionInput, schemaPropertyType } from "@/lib/property-ai-extraction";
+import { applyDeterministicGuards, buildGeminiExtractionInput, formatProfessionalDescription, schemaPropertyType } from "@/lib/property-ai-extraction";
 
 export const runtime = "nodejs";
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
+const DEFAULT_GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
 // Gemini structured Arabic extraction can take longer than a plain text reply.
 // Keep the broker-facing wait bounded, but allow one complete model response.
 const DEFAULT_AI_TIMEOUT_MS = 25_000;
@@ -65,71 +64,14 @@ Safety:
 - Unknown scalar fields must be null and unknown lists must be empty.
 - missingFields must name important review items that are absent or genuinely ambiguous.
 - description must be concise Arabic and faithful to the message, with no marketing inventions.
+- Write description as a polished Arabic broker note of one to four sentences. Rephrase the facts naturally; do not copy lines from the source message or repeat raw URLs, phone numbers, field labels, or decorative marks.
 - Never put a phone number, plan number, plot number, block number, or street width into price, priceBid, pricePerMeter, or area. A phone is contactNumber only.
 - Keep all uncategorized facts in description. Keep the original message available for review; do not discard lines because their formatting is poor.
 - Extract offerCapacity when the message says مباشر، مع المالك، مع الوكيل، مع وسيط, or equivalent.
-- Return only JSON matching the required schema.`;
-
-type GeminiInteractionClient = {
-  interactions?: {
-    create(args: {
-      model: string;
-      input: string;
-      system_instruction?: string;
-      response_format: {
-        type: "text";
-        mime_type: "application/json";
-        schema: unknown;
-      };
-      generation_config?: {
-        thinking_level?: "low" | "medium" | "high";
-      };
-    }): Promise<unknown>;
-  };
-  models?: {
-    generateContent(args: {
-      model: string;
-      contents: string;
-      config: {
-        systemInstruction: string;
-        responseMimeType: "application/json";
-        responseSchema: unknown;
-        thinkingConfig?: {
-          thinkingLevel: "low" | "medium" | "high";
-        };
-      };
-    }): Promise<unknown>;
-  };
-};
+- Return only a JSON object. Numeric values must be raw JSON numbers with no units or separators; unknown scalar values must be null and unknown lists must be empty.`;
 
 function errorResponse(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
-}
-
-function extractResponseText(response: unknown): string | null {
-  if (typeof response !== "object" || response === null) {
-    return null;
-  }
-
-  const record = response as Record<string, unknown>;
-  if (typeof record.output_text === "string") {
-    return record.output_text;
-  }
-
-  if (typeof record.outputText === "string") {
-    return record.outputText;
-  }
-
-  if (typeof record.text === "string") {
-    return record.text;
-  }
-
-  if (typeof record.text === "function") {
-    const text = (record.text as () => unknown)();
-    return typeof text === "string" ? text : null;
-  }
-
-  return null;
 }
 
 function parseJsonResponse(value: string): unknown {
@@ -163,12 +105,13 @@ function localFallback(text: string) {
     contactNumber: parsed.contactNumber ?? null,
     ownerName: parsed.kind === "offer" ? parsed.contactName ?? null : null,
     clientName: parsed.kind === "request" ? parsed.contactName ?? null : null,
-    description: parsed.notes ?? text.trim(),
+    description: formatProfessionalDescription(text, parsed),
     lengths: fields.lengths ?? null,
     planNumber: fields.planNo ?? null,
     blockNumber: fields.blockNo ?? null,
     plotNumber: fields.plotNo ?? null,
     offerCapacity: fields.offerCapacity ?? null,
+    advertisementNumber: fields.advertisementNo ?? null,
     bedrooms: fields.bedrooms ?? null,
     bathrooms: fields.bathrooms ?? null,
     propertyAge: fields.age ?? null,
@@ -188,39 +131,57 @@ function localFallback(text: string) {
   });
 }
 
-async function extractWithGemini(client: GoogleGenAI, text: string) {
-  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
-  const typedClient = client as unknown as GeminiInteractionClient;
-  const input = buildGeminiExtractionInput(text);
+function modelCandidates() {
+  const configured = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  const environmentFallbacks = (process.env.GEMINI_FALLBACK_MODELS || "").split(",").map((value) => value.trim()).filter(Boolean);
+  return [...new Set([configured, ...environmentFallbacks, ...DEFAULT_GEMINI_FALLBACK_MODELS])];
+}
 
-  if (typedClient.models?.generateContent) {
-    return typedClient.models.generateContent({
-      model,
-      contents: input,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
+function isTemporaryProviderError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b(?:429|500|502|503|504)\b|UNAVAILABLE|high demand|timeout|temporarily/i.test(message);
+}
+
+async function invokeGeminiModel(apiKey: string, model: string, input: string) {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+      contents: [{ parts: [{ text: input }] }],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 2_048,
         responseMimeType: "application/json",
-        responseSchema: propertyJsonSchema,
-        thinkingConfig: { thinkingLevel: "low" },
+        thinkingConfig: { thinkingLevel: "minimal" },
       },
-    });
-  }
+    }),
+  });
+  const body = await response.text();
+  if (!response.ok) throw new Error(body.slice(0, 1_000));
 
-  if (typedClient.interactions?.create) {
-    return typedClient.interactions.create({
-      model,
-      input,
-      system_instruction: SYSTEM_INSTRUCTION,
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: propertyJsonSchema,
-      },
-      generation_config: { thinking_level: "low" },
-    });
-  }
+  const parsed = JSON.parse(body) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+  const responseText = parsed.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
+  if (!responseText) throw new Error("Gemini returned no readable data.");
+  return responseText;
+}
 
-  throw new Error("Gemini SDK does not expose a supported content method.");
+async function extractWithGemini(apiKey: string, text: string) {
+  const input = buildGeminiExtractionInput(text);
+  let lastError: unknown;
+  for (const model of modelCandidates()) {
+    try {
+      const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), 9_000);
+      return { responseText, model };
+    } catch (error) {
+      lastError = error;
+      if (!isTemporaryProviderError(error)) throw error;
+    }
+  }
+  throw lastError ?? new Error("Gemini did not return a response.");
 }
 
 function aiTimeoutMs() {
@@ -270,17 +231,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const client = new GoogleGenAI({ apiKey });
-    const response = await withTimeout(extractWithGemini(client, parsedRequest.data.text), aiTimeoutMs());
-    const responseText = extractResponseText(response);
-
-    if (!responseText) {
-      throw new Error("Gemini returned no readable data.");
-    }
-
-    const json = parseJsonResponse(responseText);
+    const result = await withTimeout(extractWithGemini(apiKey, parsedRequest.data.text), aiTimeoutMs());
+    const json = parseJsonResponse(result.responseText);
     const normalized = normalizePropertyData(applyDeterministicGuards(json, parsedRequest.data.text));
-    await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL } });
+    await logAppEvent({ userId: user?.id, type: "ai_extract_success", entityType: "ai", metadata: { model: result.model } });
     return NextResponse.json({ ...normalized, analysisSource: "gemini" });
   } catch (error) {
     const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 500) : "Unknown AI extraction failure";

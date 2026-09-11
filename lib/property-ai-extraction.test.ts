@@ -43,7 +43,7 @@ describe("property AI extraction guards", () => {
       priceBid: 500_000,
       offerCapacity: "مباشر مع المالك",
     });
-    expect(guarded.description).toContain("الطبيعه شرط يوجد فديو");
+    expect(guarded.description).toContain("السوم 500,000 ر.س");
   });
 
   it("keeps annual income and spoken million-plus-thousands bid exact", () => {
@@ -71,7 +71,7 @@ describe("property AI extraction guards", () => {
       priceBid: 1_150_000,
       contactNumber: "966564115462",
     });
-    expect(guarded.description).toContain("الدخل الشهري 11 الف");
+    expect(guarded.description).toContain("الدخل السنوي 133,000 ر.س");
   });
 
   it("keeps an explicitly named town instead of an AI-invented parent city", () => {
@@ -102,5 +102,47 @@ describe("property AI extraction guards", () => {
       price: 750_000,
       offerCapacity: "مباشر مع المالك",
     });
+  });
+
+  it("keeps grouped Arabic price facts and creates a professional fallback note", () => {
+    const text = `حي الصواري - جدة
+أرض
+١٬٩٢٥٬٠٠٠ مليون ريال
+سعر المتر ب ١٣٥٠ ريال
+قطعة رقم ١٣١
+بمساحة ١٣٧٥ م٢
+على شارعين ١٦،١٦م
+رقم العرض ktvj700
+العرض للمشتري
+سعود الشدادي
+http://wa.me/+966556540123`;
+
+    const guarded = normalizePropertyData(applyDeterministicGuards({
+      city: "الرياض",
+      districts: [],
+      propertyType: "other",
+      area: 1,
+      streetWidth: 1,
+      price: 1616,
+      pricePerMeter: 1,
+      description: text,
+    }, text));
+
+    expect(guarded).toMatchObject({
+      city: "جدة",
+      districts: ["الصواري"],
+      propertyType: "residential_land",
+      area: 1375,
+      streetWidth: 16,
+      price: 1_925_000,
+      pricePerMeter: 1350,
+      plotNumber: "131",
+      advertisementNumber: "ktvj700",
+      contactNumber: "966556540123",
+      ownerName: "سعود الشدادي",
+      offerCapacity: "العرض للمشتري",
+    });
+    expect(guarded.description).toContain("السعر المطلوب 1,925,000 ر.س");
+    expect(guarded.description).not.toContain("http");
   });
 });

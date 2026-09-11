@@ -128,4 +128,34 @@ https://maps.app.goo.gl/PzgbujmsSfwPkj99A?g_st=iw`);
     expect(parsed.priceAsk).toBeUndefined();
     expect(parsed.notes).toContain('الطبيعه شرط يوجد فديو');
   });
+
+  it('handles Arabic grouped amounts, dual streets, offer IDs, and WhatsApp contact names', () => {
+    const parsed = parseListingText(`حي الصواري - جدة
+أرض
+١٬٩٢٥٬٠٠٠ مليون ريال
+سعر المتر ب ١٣٥٠ ريال
+قطعة رقم ١٣١
+بمساحة ١٣٧٥ م٢
+على شارعين ١٦،١٦م
+رقم العرض ktvj700
+العرض للمشتري
+سعود الشدادي
+http://wa.me/+966556540123`);
+
+    expect(parsed.kind).toBe('offer');
+    expect(parsed.propertyType).toBe('land');
+    expect(parsed.city).toBe('جدة');
+    expect(parsed.district).toBe('الصواري');
+    expect(parsed.fields).toMatchObject({
+      area: 1375,
+      streetWidth: 16,
+      meterPrice: 1350,
+      plotNo: '131',
+      advertisementNo: 'ktvj700',
+      offerCapacity: 'العرض للمشتري',
+    });
+    expect(parsed.priceAsk).toBe(1_925_000);
+    expect(parsed.contactNumber).toBe('966556540123');
+    expect(parsed.contactName).toBe('سعود الشدادي');
+  });
 });
