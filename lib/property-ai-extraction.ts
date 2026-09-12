@@ -5,7 +5,7 @@ const landStructurePattern = /(?:مخطط|رقم\s*المخطط|رقم\s*الق�
 
 export function schemaPropertyType(value: string) {
   const map: Record<string, string> = {
-    land: "residential_land", villa: "villa", apartment: "apartment", building: "building", block: "block",
+    land: "land", villa: "villa", apartment: "apartment", building: "building", block: "block",
     warehouse: "warehouse", rest_house: "rest_house", office: "office", shop: "shop", farm: "farm", tower: "tower", floor: "floor", other: "other",
   };
   return map[value] ?? "other";

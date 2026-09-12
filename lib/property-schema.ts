@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const recordTypes = ['offer', 'request'] as const;
 export const transactionTypes = ['sale', 'rent', 'buy', 'rent_request'] as const;
-export const propertyTypes = ['residential_land', 'commercial_land', 'villa', 'apartment', 'building', 'block', 'farm', 'office', 'shop', 'rest_house', 'floor', 'tower', 'warehouse', 'other'] as const;
+export const propertyTypes = ['land', 'residential_land', 'commercial_land', 'villa', 'apartment', 'building', 'block', 'farm', 'office', 'shop', 'rest_house', 'floor', 'tower', 'warehouse', 'other'] as const;
 export const propertyCategories = ['residential', 'commercial', 'industrial', 'agricultural'] as const;
 export const priceTypes = ['net', 'negotiable', 'unknown'] as const;
 export const locationKinds = ['scheme'] as const;

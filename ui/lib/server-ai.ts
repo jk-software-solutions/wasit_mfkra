@@ -5,7 +5,7 @@ export type ServerPropertyData = {
   analysisSource?: 'gemini' | 'local';
   recordType: 'offer' | 'request';
   transactionType: 'sale' | 'rent' | 'buy' | 'rent_request' | null;
-  propertyType: 'residential_land' | 'commercial_land' | 'villa' | 'apartment' | 'building' | 'block' | 'farm' | 'office' | 'shop' | 'rest_house' | 'floor' | 'tower' | 'warehouse' | 'other' | null;
+  propertyType: 'land' | 'residential_land' | 'commercial_land' | 'villa' | 'apartment' | 'building' | 'block' | 'farm' | 'office' | 'shop' | 'rest_house' | 'floor' | 'tower' | 'warehouse' | 'other' | null;
   customPropertyType: string | null;
   category: PropertyCategory | null;
   city: string | null;

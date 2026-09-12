@@ -35,7 +35,7 @@ describe("property AI extraction guards", () => {
       city: null,
       districts: ["الخير"],
       locationKind: "scheme",
-      propertyType: "residential_land",
+      propertyType: "land",
       area: 604,
       streetWidth: 15,
       planNumber: "3482",
@@ -93,7 +93,7 @@ describe("property AI extraction guards", () => {
 
     expect(guarded).toMatchObject({
       city: "ملهم",
-      propertyType: "residential_land",
+      propertyType: "land",
       area: 900,
       streetWidth: 20,
       facades: ["جنوبية", "غربية"],
@@ -131,7 +131,7 @@ http://wa.me/+966556540123`;
     expect(guarded).toMatchObject({
       city: "جدة",
       districts: ["الصواري"],
-      propertyType: "residential_land",
+      propertyType: "land",
       area: 1375,
       streetWidth: 16,
       price: 1_925_000,
