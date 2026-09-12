@@ -3,14 +3,15 @@ import { z } from "zod";
 import { requireAuthenticatedRequest } from "@/lib/app-auth";
 import { logAppEvent } from "@/lib/events";
 import { normalizePropertyData } from "@/lib/normalize-property-data";
+import { propertyJsonSchema } from "@/lib/property-schema";
 import { parseListingText } from "@/ui/lib/parser";
 import { getServerAiKey } from "@/lib/server-ai-keys";
 import { applyDeterministicGuards, buildGeminiExtractionInput, formatProfessionalDescription, schemaPropertyType } from "@/lib/property-ai-extraction";
 
 export const runtime = "nodejs";
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
-const DEFAULT_GEMINI_FALLBACK_MODELS: string[] = [];
+const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const DEFAULT_GEMINI_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash"];
 const MAX_TEMPORARY_MODEL_ATTEMPTS = 2;
 const MODEL_REQUEST_TIMEOUT_MS = 20_000;
 // Gemini structured Arabic extraction can take longer than a plain text reply.
@@ -23,54 +24,47 @@ const requestSchema = z.object({
   text: z.string().trim().min(1, "النص مطلوب.").max(6000, "النص طويل جداً. الحد الأقصى 6000 حرف."),
 });
 
-const SYSTEM_INSTRUCTION = `You are the production extraction engine for a Saudi real-estate broker platform. Extract a single WhatsApp or voice-transcript message into the supplied JSON schema with maximum factual accuracy. Understand Modern Standard Arabic and Saudi broker dialect, spelling mistakes, missing punctuation, Arabic-Indic digits, and shorthand.
+const SYSTEM_INSTRUCTION = `أنت محرك استخراج بيانات احترافي لمنصة وساطة عقارية سعودية. مهمتك فهم رسالة واتساب أو تفريغ صوتي واحد كما يفهمه وسيط عقاري خبير، ثم إعادة جميع الحقائق في مخطط JSON المرفق.
 
-Method, in order:
-1. Read the original broker message line by line. It is the only source of truth.
-2. Use the machine-detected facts only as a cross-check so explicit facts are not missed. If a hint conflicts with the original message, trust the original message.
-3. Populate a field only when the message supports it. Do not turn a municipality, nearby city, map-provider label, or assumption into a city/district.
-4. Preserve every meaningful detail that has no dedicated field inside description. Do not shorten away income, occupancy, payment, condition, services, counts, dates, broker comments, or wording that changes the commercial meaning.
+منهج العمل الإلزامي:
+1. اقرأ النص الأصلي سطراً سطراً؛ هو مصدر الحقيقة الوحيد. المعلومات الآلية المرفقة مجرد قرائن، وليست حقائق ملزمة.
+2. حدّد أولاً هل الرسالة عرض قائم أم طلب من عميل، ثم نوع المعاملة، نوع العقار، الموقع، الأرقام، جهة التواصل، وبعدها التفاصيل.
+3. ضع كل حقيقة في الحقل المناسب. لا تترك معلومة تجارية مهمة بلا حقل أو بلا ذكر مرتب في description.
+4. إن لم تكن المعلومة صريحة، أرجع null أو [] ولا تخمّن. لا تحوّل بلدية أو حي أو نتيجة خريطة إلى مدينة، ولا تستنتج غرض العقار أو تصنيفه من دون دليل.
 
-Critical Saudi examples:
-- "وصل السوم مليون و150 ألف" means priceBid = 1150000, never 150000.
-- "السوم / 500" in a property offer means priceBid = 500000 unless a per-meter unit is explicitly present.
-- "البيع فرق السوم" does not state a total sale price; keep price null and retain the phrase in description.
-- "مخطط الخير" is a scheme locality: put "الخير" in districts and locationKind = "scheme". Do not invent Riyadh or any municipality as city.
-- If the message says "للبيع أرض في ملهم", propertyType is land and city is "ملهم". Preserve the exact locality instead of replacing it with its parent region.
-- An explicit land context (plan, plot, dimensions, area, street) can classify a property as land only when the message does not explicitly name another property type.
-- "الدخل السنوي 133 ألف" means annualIncome = 133000. Monthly income stays in description unless a dedicated field exists.
-- A phone, plan number, plot number, block number, area, street width, or license number is never a price.
+تمييز العرض والطلب:
+- الإعلان عرض عندما يصف عقاراً موجوداً للبيع أو الإيجار، مثل: للبيع، البيع، الحد، السوم، مع المالك، عرض، متاح. كلمة "مطلوب" إذا تبعها مبلغ في إعلان بيع تفصيلي تعني السعر المطلوب، وليست طلب عميل.
+- الإعلان طلب فقط عندما يبحث عميل عن عقار، مثل: مطلوب شراء فيلا، عندي عميل يبي، أبحث عن، يدور، ميزانية العميل.
+- العرض للبيع: recordType=offer وtransactionType=sale. العرض للإيجار: offer/rent. طلب الشراء: request/buy. طلب الاستئجار: request/rent_request.
 
-Core classification:
-- "للبيع", "للإيجار", "عندي", "متوفر", "الحد", and "السوم" normally describe an offer.
-- "مطلوب", "عندي زبون", "عميل يبي", "يدور", and "أبحث عن" describe a request, even when no word equivalent to request is used.
-- For an offer, sale/rent belongs in transactionType sale/rent. For a request, buying/renting belongs in buy/rent_request.
+نوع العقار والتصنيف:
+- الشقة، الفيلا، الدور، الدبلكس عقارات سكنية: category=residential حتى لو لم تكتب كلمة سكني.
+- الأرض السكنية residential_land؛ الأرض التجارية commercial_land؛ أما أرض بلا وصف فلا تخمّن استعمالاً.
+- لا تجعل "دور أرضي" نوع العقار دوراً إذا كان النص يعرّف العقار كشقة؛ هو تفصيل داخل الشقة. ولا تجعل "مجمع" أو "كمباوند" جزءاً من اسم الحي.
+- احفظ الصيغ المركبة أو الجمع في customPropertyType عندما تضيف معنى واضحاً، مثل شقق مودرن، فلتين، مبنى مكتبي.
 
-Saudi numeric language:
-- Normalize Arabic-Indic digits and spoken values such as "ثلاثة مليون وثلاثمية", "3 مليون و330 ألف", "مليون و100", and "15 ألف للمتر" into full numeric values.
-- Never confuse total price with price per meter. "15 ألف للمتر" goes only to pricePerMeter; calculate no total unless an exact total is stated.
-- "الحد", "الصافي", "البيع", and the main stated offer amount go to price. "السوم", "سيمت", and "وصلت" go to priceBid. A request ceiling such as "ما يتجاوز" or "الميزانية" goes to maximumBudget.
+الأرقام السعودية:
+- حوّل الأرقام العربية والهجينة إلى أرقام JSON بلا فواصل أو وحدات.
+- "مليون و150 ألف" = 1150000، و"السوم / 500" في عرض = 500000 ما لم يقل للمتر.
+- السعر الإجمالي في price؛ السوم في priceBid؛ سعر المتر في pricePerMeter فقط؛ ميزانية طلب العميل في maximumBudget.
+- رقم جوال أو مخطط أو قطعة أو بلك أو شارع أو مساحة أو رخصة ليس سعراً أبداً.
+- استخرج الدخل السنوي إلى annualIncome، واترك الدخل الشهري وطريقة السداد والتأجير في description إن لم يكن لها حقل مخصص.
 
-Field placement:
-- Put every district mentioned in districts. Put exact area in area; requested ranges in minimumArea/maximumArea.
-- Preserve the visible property phrase for titles in customPropertyType when the text uses a compound, dual, or plural form. Examples: "مبنى مكتبي" stays customPropertyType "مبنى مكتبي" with propertyType office; "برجين" stays "برجين" with propertyType tower; "شقتين" stays "شقتين" with propertyType apartment; "فلتين" stays "فلتين" with propertyType villa; "عمارتين" stays "عمارتين" with propertyType building.
-- For commercial/office building ads, put "مساحة الأرض" in area, "المسطحات البنائية" in builtUpArea, "عدد الأدوار" in floors, "أدوار بدروم" in basementFloors, parking count per basement in parkingPerBasement, total parking capacity in parkingTotal, "عرض استئجار" in rentalOfferAmount, "غير مؤجر حالياً" or similar in occupancyStatus, finishing/readiness wording in finishing, hotel/headquarters conversion wording in conversionPotential, and disposition/real-estate transaction tax wording in transferTaxNote.
-- Put all directions in facades. Put exact age in propertyAge and request ceilings such as "لا يتجاوز عمره 10 سنوات" in maximumPropertyAge.
-- Distinguish FAL license from real-estate advertisement/advertiser number. Use falLicenseNumber only when FAL is explicit; use advertisementNumber for "رقم الإعلان", "رقم المعلن", or an explicitly identified ad license. If the text merely says "رقم الترخيص" and context is ambiguous, use licenseNumber and flag it in missingFields.
-- Put an explicitly stated yearly income such as "الدخل السنوي 133 ألف" in annualIncome. Keep monthly income and all rent/payment detail in description too.
-- Preserve every meaningful fact without a dedicated field in description. This includes income, financing, occupancy, furnishing, contract duration, building details, payment terms, nearby services, electricity/water availability, "قدامي اثنين", and broker comments. Do not leave description empty when the message contains any extra notes.
-- Set category only when residential/commercial/industrial/agricultural is explicit or linguistically inseparable from the type (for example "أرض سكنية").
+الموقع والحقول:
+- احفظ المدينة أو البلدة المكتوبة كما هي. مثال: "للبيع أرض في ملهم" المدينة ملهم، ولا تستبدلها بالرياض. "مخطط الخير" موقع مخطط: districts=["الخير"] وlocationKind=scheme، ولا تخترع مدينة.
+- ضع الحي فقط من عبارة حي صريحة، وتوقف قبل كلمات مثل مجمع أو كمباوند أو نوع العقار أو مساحة أو شارع.
+- استخرج المساحة، المسطحات، الأطوال، عرض الشارع، الواجهات، المخطط، القطعة، البلك، الغرف، الحمامات، العمر، الدخل، اتحاد الملاك، فال، رقم الإعلان، الصفة، الاسم والجوال متى وردت.
 
-Safety:
-- Extract only facts in the supplied message. Never infer city, district, contact, price, license, or property characteristics.
-- Unknown scalar fields must be null and unknown lists must be empty.
-- missingFields must name important review items that are absent or genuinely ambiguous.
-- description must be concise Arabic and faithful to the message, with no marketing inventions.
-- Write description as a polished Arabic broker note of one to three concise sentences. Rephrase the facts naturally; do not copy lines from the source message or repeat raw URLs, phone numbers, field labels, or decorative marks.
-- Never put a phone number, plan number, plot number, block number, or street width into price, priceBid, pricePerMeter, or area. A phone is contactNumber only.
-- Keep all uncategorized facts in description. Keep the original message available for review; do not discard lines because their formatting is poor.
-- Extract offerCapacity when the message says مباشر، مع المالك، مع الوكيل، مع وسيط, or equivalent.
-- Return only a JSON object. Numeric values must be raw JSON numbers with no units or separators; unknown scalar values must be null and unknown lists must be empty.`;
+الملاحظات description:
+- اكتب ملاحظة عربية مهنية خاصة بهذا الإعلان، من 3 إلى 6 جمل مترابطة بحسب حجم التفاصيل، وليست قالباً ثابتاً ولا نسخاً سطراً بسطر.
+- أعد صياغة الحقائق بلغة واضحة ومرتبة، واحتفظ بالتفاصيل التي لا حقل لها: التشطيب، الأثاث، المداخل، الحديقة، المواقف، الخدمات، الأمن، المجمع، التأجير، الدخل، شروط البيع، التمويل، والملاحظات التجارية.
+- لا تذكر رابطاً أو رقم جوال في description، ولا تضف صفة تسويقية أو استعمالاً أو ميزة لم ترد في النص.
+
+التحقق النهائي:
+- لا تختصر رقم 1,500,000 إلى 150,000، ولا تضع pricePerMeter في price.
+- unknown scalar values=null، والقوائم المجهولة=[]، وكل الأرقام JSON numbers.
+- missingFields يذكر فقط الحقول المهمة الغائبة أو الملتبسة فعلاً.
+- أعد JSON فقط مطابقاً للمخطط.`;
 
 function errorResponse(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
@@ -144,6 +138,12 @@ function isTemporaryProviderError(error: unknown) {
   return /\b(?:429|500|502|503|504)\b|UNAVAILABLE|high demand|timeout|temporarily/i.test(message);
 }
 
+function thinkingLevelFor(model: string) {
+  // Gemini 3.8/3.7 do not support "minimal"; the lower supported setting
+  // keeps extraction responsive while allowing enough reasoning for Arabic ads.
+  return /gemini-3\.(?:8|7)-flash/.test(model) ? "low" : "minimal";
+}
+
 async function invokeGeminiModel(apiKey: string, model: string, input: string) {
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
@@ -155,10 +155,12 @@ async function invokeGeminiModel(apiKey: string, model: string, input: string) {
       systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
       contents: [{ parts: [{ text: input }] }],
       generationConfig: {
-        temperature: 0,
-        maxOutputTokens: 1_024,
+        // The schema has many optional listing fields; leave enough room for a
+        // complete structured response and an editorially useful description.
+        maxOutputTokens: 2_048,
         responseMimeType: "application/json",
-        thinkingConfig: { thinkingLevel: "minimal" },
+        responseJsonSchema: propertyJsonSchema,
+        thinkingConfig: { thinkingLevel: thinkingLevelFor(model) },
       },
     }),
   });

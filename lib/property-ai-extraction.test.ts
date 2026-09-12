@@ -145,4 +145,53 @@ http://wa.me/+966556540123`;
     expect(guarded.description).toContain("السعر المطلوب 1,925,000 ر.س");
     expect(guarded.description).not.toContain("http");
   });
+
+  it("corrects a sale apartment even when a model mistakes مطلوب السعر for a client request", () => {
+    const text = `مع المباشر - حي الرمال
+مجمع الرمز (كمباوند)
+شقق مودرن
+مساحه في الصك ١٤٦
+مساحه اجماليه مع المدخل الخاص والحديقه ٢٠٤
+دور ارضي
+٣ غرف نوم (وحده ماستر)
+٣ حمامات
+صالة مع طاولة طعام
+مطبخ راكب ومجهز
+مدخل جانبي خاص
+حديقة داخل الشقه
+واجهة شمالية
+موقف خاص
+ادارة ملاك من قبل شركة جسار
+البيع كل الشقه بالاثاث
+غير شامل بعض الأغراض الشخصيه
+مطلوب مليون و100 الف
+قابل للتفاوض`;
+
+    const guarded = normalizePropertyData(applyDeterministicGuards({
+      recordType: "request",
+      transactionType: "buy",
+      propertyType: "floor",
+      category: null,
+      districts: ["الرمال مجمع"],
+      area: 204,
+      bedrooms: 1,
+      bathrooms: 1,
+      price: 100_000,
+      description: "شقة حديثة للبيع مع تفاصيل المجمع والتجهيزات.",
+    }, text));
+
+    expect(guarded).toMatchObject({
+      recordType: "offer",
+      transactionType: "sale",
+      propertyType: "apartment",
+      category: "residential",
+      districts: ["الرمال"],
+      area: 146,
+      bedrooms: 3,
+      bathrooms: 3,
+      price: 1_100_000,
+      offerCapacity: "مع المباشر",
+    });
+    expect(guarded.description).toContain("تفاصيل المجمع");
+  });
 });
