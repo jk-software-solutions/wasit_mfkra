@@ -60,6 +60,33 @@ https://notere.net/s/2HCwRwqtNZLZ7Ncfv1uI_kKfcru5SATTvlFQJnXN2TA`);
     expect(parsed.priceAmbiguous).toBe(true);
   });
 
+  it('extracts an attached scheme number while keeping an unpriced bid status blank', () => {
+    const parsed = parseListingText(`*ارض للبيع مخطط الخير٣٥٤٣*
+المساحة: 375 م²
+الشارع: 15م شمالي
+السعر: على السوم
+مباشر مع المالك ✔️
+📍 الموقع:
+https://maps.google.com/?q=25.0823517,46.4689217`);
+
+    expect(parsed).toMatchObject({
+      kind: 'offer',
+      propertyType: 'land',
+      district: 'الخير',
+      priceAsk: undefined,
+      priceBid: undefined,
+      priceAmbiguous: true,
+    });
+    expect(parsed.fields).toMatchObject({
+      locationKind: 'scheme',
+      planNo: '3543',
+      area: 375,
+      streetWidth: 15,
+      frontages: 'شمالية',
+      offerCapacity: 'مباشر مع المالك',
+    });
+  });
+
   it('does not invent a city when the message only names a district', () => {
     const parsed = parseListingText('مطلوب فيلا شراء في حي النخيل');
     expect(parsed.city).toBe('');

@@ -165,6 +165,13 @@ export function hasUnlabeledNotereSharePrice(text: string) {
   return hasStandaloneAmount && !hasLabeledAmount;
 }
 
+/** "السعر: على السوم" discloses a status, not a numeric price. */
+export function hasUnpricedPriceStatus(text: string) {
+  const normalized = normalizeArabic(text).replace(/\s+/g, ' ');
+  if (!/(?:السعر\s*[:：-]?\s*)?على\s+السوم(?:\s|$)/.test(normalized)) return false;
+  return !/(?:السعر|السوم)\s*(?:[:：/\-—–]\s*)?\d/.test(normalized);
+}
+
 /** word-exact matching (normalized) — avoids «العارض» matching «أرض» */
 const TYPE_KEYWORDS: Array<{ type: PropertyType; words: string[] }> = [
   { type: 'villa', words: ['فيلا', 'الفيلا', 'فله', 'الفله', 'فلتين', 'فيلتين', 'فيلاين', 'فلل', 'دبلكس'] },
@@ -185,6 +192,7 @@ export function parseListingText(raw: string): ParsedListing {
   const text = normalizeArabic(raw);
   const flat = text.replace(/\s+/g, ' ');
   const hasAmbiguousSharedPrice = hasUnlabeledNotereSharePrice(raw);
+  const hasUnpricedStatus = hasUnpricedPriceStatus(raw);
   const confidence: string[] = [];
   const fields: Record<string, string | number | boolean | undefined> = {};
   const contactNumber = extractSaudiPhone(flat);
@@ -257,7 +265,8 @@ export function parseListingText(raw: string): ParsedListing {
   // A named scheme is a meaningful locality even when the broker did not write "حي".
   // Read it from the original text and stop before structural labels on the same line.
   if (!district) {
-    const schemeLine = text.match(/(?:^|\n)\s*مخطط\s+(?:حي\s+)?([^\n]+)/)?.[1];
+    const inlineScheme = flat.match(/مخطط\s+(?:حي\s+)?([\u0621-\u064A]+)\s*([0-9]{2,})?/);
+    const schemeLine = text.match(/(?:^|\n)\s*مخطط\s+(?:حي\s+)?([^\n]+)/)?.[1] ?? inlineScheme?.[1];
     if (schemeLine) {
       const stopWords = new Set(['رقم', 'مساحه', 'مساحة', 'شارع', 'سوم', 'بيع', 'حد', 'السعر', 'الموقع', 'الاطوال', 'الأطوال']);
       const words = schemeLine.trim().split(/\s+/);
@@ -270,6 +279,7 @@ export function parseListingText(raw: string): ParsedListing {
       if (scheme && !/^\d/.test(scheme)) {
         district = scheme;
         fields.locationKind = 'scheme';
+        if (inlineScheme?.[2]) fields.planNo = inlineScheme[2];
         confidence.push(`المخطط: ${district}`);
       }
     }
@@ -330,7 +340,7 @@ export function parseListingText(raw: string): ParsedListing {
   const dualStreetMatch = flat.match(/على\s+شارع(?:ين)?\s*(\d{1,3})\s*[,x×]\s*(\d{1,3})\s*(?:م|متر)/);
   const streetMatch = dualStreetMatch ||
     flat.match(/(?:شارع\s*(?:عرض\s*)?|عرض\s*الشارع\s*)(?:(?:شمالي(?:ه|ة)?|جنوبي(?:ه|ة)?|شرقي(?:ه|ة)?|غربي(?:ه|ة)?|ركني(?:ه|ة)?)\s*)*(\d{1,3})(?:\s*(?:م|متر))?/) ||
-    flat.match(/(?:شارع|عرض\s*الشارع)[^0-9]{0,24}(\d{1,3})\s*(?:م|متر)\b/);
+    flat.match(/(?:شارع|عرض\s*الشارع)[^0-9]{0,24}(\d{1,3})\s*(?:م|متر)(?:\s|$)/);
   if (streetMatch) {
     fields.streetWidth = parseInt(streetMatch[1], 10);
     confidence.push(dualStreetMatch ? `عرض الشوارع: ${dualStreetMatch[1]}م و${dualStreetMatch[2]}م` : `عرض الشارع: ${streetMatch[1]}م`);
@@ -454,7 +464,7 @@ export function parseListingText(raw: string): ParsedListing {
   if (priceBid !== undefined || priceAsk !== undefined) {
     // classify by which keyword appeared; سوم takes display priority when both exist
     priceMode = priceBid !== undefined ? 'bid' : 'ask';
-  } else if (!hasAmbiguousSharedPrice) {
+  } else if (!hasAmbiguousSharedPrice && !hasUnpricedStatus) {
     // generic fallback: last big number that isn't area/street/age
     const generic = [...flat.matchAll(/(\d[\d,]{3,}(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف|ر\.?س|ريال)?/g)]
       .filter((match) => !followsPerMeterUnit(flat, match) && !isInsideUrl(flat, match))
@@ -462,7 +472,7 @@ export function parseListingText(raw: string): ParsedListing {
       .filter(({ match, value }) => {
         const start = match.index ?? 0;
         const nearby = flat.slice(Math.max(0, start - 28), start);
-        return value !== undefined && value >= 1000 && !/(?:مساح|شارع|قطعة|متر|رقم)/.test(nearby) && !isPhoneLike(value, contactNumber) && value !== fields.area && value !== fields.streetWidth && value !== fields.age && value !== fields.planNo && value !== fields.plotNo && value !== fields.blockNo;
+        return value !== undefined && value >= 1000 && !/(?:مساح|شارع|قطعة|متر|رقم|مخطط)/.test(nearby) && !isPhoneLike(value, contactNumber) && value !== fields.area && value !== fields.streetWidth && value !== fields.age && String(value) !== String(fields.planNo) && String(value) !== String(fields.plotNo) && String(value) !== String(fields.blockNo);
       })
       .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
     if (generic.length > 0) {
@@ -472,7 +482,7 @@ export function parseListingText(raw: string): ParsedListing {
     }
   }
 
-  if (hasAmbiguousSharedPrice) {
+  if (hasAmbiguousSharedPrice || hasUnpricedStatus) {
     // Shared-card money without a label is intentionally left blank for review.
     priceAsk = undefined;
     priceBid = undefined;
@@ -484,7 +494,7 @@ export function parseListingText(raw: string): ParsedListing {
 
   const area = typeof fields.area === 'number' ? fields.area : undefined;
   const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
-  if (!hasAmbiguousSharedPrice && (propertyType === 'land' || propertyType === 'block') && area) {
+  if (!hasAmbiguousSharedPrice && !hasUnpricedStatus && (propertyType === 'land' || propertyType === 'block') && area) {
     if (meterPrice && priceAsk === undefined && priceBid === undefined) {
       priceAsk = landTotalFromMeter(meterPrice, area);
       if (priceAsk !== undefined) confidence.push(`تم حساب قيمة الأرض من سعر المتر: ${priceAsk.toLocaleString('en-US')} ر.س`);

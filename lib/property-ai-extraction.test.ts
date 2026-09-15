@@ -227,4 +227,34 @@ https://notere.net/s/2HCwRwqtNZLZ7Ncfv1uI_kKfcru5SATTvlFQJnXN2TA`;
     });
     expect(guarded.description).not.toContain("3,375");
   });
+
+  it("keeps a bid-status-only source ad free of inferred prices", () => {
+    const text = `*ارض للبيع مخطط الخير٣٥٤٣*
+المساحة: 375 م²
+الشارع: 15م شمالي
+السعر: على السوم
+مباشر مع المالك ✔️
+📍 الموقع:
+https://maps.google.com/?q=25.0823517,46.4689217`;
+
+    const guarded = normalizePropertyData(applyDeterministicGuards({
+      propertyType: "other",
+      price: 3543,
+      priceBid: 375,
+      pricePerMeter: 15,
+      description: "عرض بسعر 3,543 ريال.",
+    }, text));
+
+    expect(guarded).toMatchObject({
+      propertyType: "land",
+      districts: ["الخير"],
+      locationKind: "scheme",
+      planNumber: "3543",
+      area: 375,
+      streetWidth: 15,
+      price: null,
+      priceBid: null,
+      pricePerMeter: null,
+    });
+  });
 });

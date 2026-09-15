@@ -1,6 +1,6 @@
-import { hasUnlabeledNotereSharePrice, isNotereShareText, normalizeArabic, parseListingText, type ParsedListing } from "@/ui/lib/parser";
+import { hasUnlabeledNotereSharePrice, hasUnpricedPriceStatus, isNotereShareText, normalizeArabic, parseListingText, type ParsedListing } from "@/ui/lib/parser";
 
-const explicitPropertyPattern = /(?:^|\s)(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=\s|$|[،,.!?؟])/;
+const explicitPropertyPattern = /(?:^|[^\u0600-\u06FF])(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=$|[^\u0600-\u06FF])/;
 const landStructurePattern = /(?:مخطط|رقم\s*المخطط|رقم\s*القطع[ههة]|الاطوال|الأطوال|الاضلاع|الأضلاع)/;
 
 export function schemaPropertyType(value: string) {
@@ -135,6 +135,7 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   const localFields = local.fields;
   const sharedPlatformMessage = isNotereShareText(text);
   const ambiguousSharedPrice = hasUnlabeledNotereSharePrice(text);
+  const unpricedStatus = hasUnpricedPriceStatus(text);
 
   if (local.contactNumber) source.contactNumber = local.contactNumber;
 
@@ -179,7 +180,7 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
   if (/البيع\s+فرق\s+السوم/.test(normalizedSource(text))) source.price = null;
 
-  if (ambiguousSharedPrice) {
+  if (ambiguousSharedPrice || unpricedStatus) {
     // Do not turn the display amount from a re-shared card into a price or rate.
     source.price = null;
     source.priceBid = null;
