@@ -1,4 +1,4 @@
-import { normalizeArabic, parseListingText, type ParsedListing } from "@/ui/lib/parser";
+import { hasUnlabeledNotereSharePrice, isNotereShareText, normalizeArabic, parseListingText, type ParsedListing } from "@/ui/lib/parser";
 
 const explicitPropertyPattern = /(?:^|\s)(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=\s|$|[،,.!?؟])/;
 const landStructurePattern = /(?:مخطط|رقم\s*المخطط|رقم\s*القطع[ههة]|الاطوال|الأطوال|الاضلاع|الأضلاع)/;
@@ -133,6 +133,8 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   const source = aiValue && typeof aiValue === "object" ? { ...(aiValue as Record<string, unknown>) } : {};
   const local = parseListingText(text);
   const localFields = local.fields;
+  const sharedPlatformMessage = isNotereShareText(text);
+  const ambiguousSharedPrice = hasUnlabeledNotereSharePrice(text);
 
   if (local.contactNumber) source.contactNumber = local.contactNumber;
 
@@ -177,6 +179,14 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
   if (/البيع\s+فرق\s+السوم/.test(normalizedSource(text))) source.price = null;
 
+  if (ambiguousSharedPrice) {
+    // Do not turn the display amount from a re-shared card into a price or rate.
+    source.price = null;
+    source.priceBid = null;
+    source.pricePerMeter = null;
+    source.priceType = "unknown";
+  }
+
   if (local.contactName) {
     if (local.kind === "offer") source.ownerName = local.contactName;
     else source.clientName = local.contactName;
@@ -184,9 +194,15 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
 
   // Let AI compose a different, polished note for each listing. The local
   // summary is only a safe fallback for unavailable AI or copied raw text.
-  source.description = isUsableAiDescription(source.description, text)
+  source.description = !sharedPlatformMessage && isUsableAiDescription(source.description, text)
     ? polishAiDescription(source.description)
     : formatProfessionalDescription(text, local);
+  if (sharedPlatformMessage) {
+    // The sender shown in a card is the broker, not necessarily the owner/client.
+    source.ownerName = null;
+    source.clientName = null;
+    source.contactNumber = null;
+  }
   if (localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
   return source;
 }

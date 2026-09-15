@@ -194,4 +194,37 @@ http://wa.me/+966556540123`;
     });
     expect(guarded.description).toContain("تفاصيل المجمع");
   });
+
+  it("does not trust a broker card's standalone display amount as the listing price", () => {
+    const text = `أرض للبيع — حي الخير
+━━━━━━━━━━━━━━
+375 م²
+3,375 ر.س
+عرض بيع أرض في مخطط الخير رقم 3543. تبلغ مساحة الأرض 375 مترًا مربعًا وتقع على شارع بعرض 15 مترًا باتجاه شمالي. العقار متاح للبيع على السوم، والتواصل مباشر مع المالك.
+━━━━━━━━━━━━━━
+الوسيط: abdullah M al omran — 966503477420
+رخصة فال: 777777
+التفاصيل والصورة
+https://notere.net/s/2HCwRwqtNZLZ7Ncfv1uI_kKfcru5SATTvlFQJnXN2TA`;
+
+    const guarded = normalizePropertyData(applyDeterministicGuards({
+      price: 3375,
+      priceBid: 3375,
+      pricePerMeter: 9,
+      ownerName: "تام العقارية",
+      contactNumber: "966503477420",
+      description: "السعر 3,375 ريال والتواصل مع الوسيط.",
+    }, text));
+
+    expect(guarded).toMatchObject({
+      districts: ["الخير"],
+      area: 375,
+      price: null,
+      priceBid: null,
+      pricePerMeter: null,
+      ownerName: null,
+      contactNumber: null,
+    });
+    expect(guarded.description).not.toContain("3,375");
+  });
 });

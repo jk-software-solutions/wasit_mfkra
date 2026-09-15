@@ -145,6 +145,26 @@ function isInsideUrl(text: string, match: RegExpMatchArray): boolean {
   return /https?:\/\/\S*$/i.test(text.slice(Math.max(0, index - 160), index));
 }
 
+/** A platform share is a summary, not a broker's original source message. */
+export function isNotereShareText(text: string) {
+  return /https?:\/\/(?:www\.)?notere\.net\/s\//i.test(text)
+    && /(?:التفاصيل(?:\s+والصورة)?|الوسيط\s*[:：]|رخصة\s+فال)/.test(normalizeArabic(text));
+}
+
+/**
+ * A standalone currency line in a shared card is a display value. It may be
+ * a derived rate, so it must never become the listing's asking price.
+ */
+export function hasUnlabeledNotereSharePrice(text: string) {
+  if (!isNotereShareText(text)) return false;
+  const normalized = normalizeArabic(text);
+  const hasStandaloneAmount = normalized.split(/\r?\n/).some((line) =>
+    /^(?:\s*[💰]\s*)?\d[\d,.]*\s*(?:ر\.?\s*س|ريال)\s*$/.test(line.trim()),
+  );
+  const hasLabeledAmount = /(?:السوم|سعر\s*(?:البيع|الحد|المتر)?|الحد|الصافي|مطلوب)\s*(?:[:：/\-—–]\s*)?\d/.test(normalized);
+  return hasStandaloneAmount && !hasLabeledAmount;
+}
+
 /** word-exact matching (normalized) — avoids «العارض» matching «أرض» */
 const TYPE_KEYWORDS: Array<{ type: PropertyType; words: string[] }> = [
   { type: 'villa', words: ['فيلا', 'الفيلا', 'فله', 'الفله', 'فلتين', 'فيلتين', 'فيلاين', 'فلل', 'دبلكس'] },
@@ -164,6 +184,7 @@ const TYPE_KEYWORDS: Array<{ type: PropertyType; words: string[] }> = [
 export function parseListingText(raw: string): ParsedListing {
   const text = normalizeArabic(raw);
   const flat = text.replace(/\s+/g, ' ');
+  const hasAmbiguousSharedPrice = hasUnlabeledNotereSharePrice(raw);
   const confidence: string[] = [];
   const fields: Record<string, string | number | boolean | undefined> = {};
   const contactNumber = extractSaudiPhone(flat);
@@ -215,9 +236,12 @@ export function parseListingText(raw: string): ParsedListing {
 
   // ---- district / scheme: حي X or مخطط X ----
   let district = '';
-  const districtMatch = flat.match(/حي\s+([^\s,،.؟!]+(?:\s+[^\s,،.؟!]+)?)/);
+  const districtMatch = text.match(/(?:^|[\n—–-]\s*)حي\s+([^\n]+)/) || flat.match(/حي\s+([^\s,،.؟!]+(?:\s+[^\s,،.؟!]+)?)/);
   if (districtMatch) {
-    district = districtMatch[1].trim().replace(/^[\s,.-]+|[\s,.-]+$/g, '');
+    district = districtMatch[1]
+      .split(/(?:[—–-]|━━━━━━━━|[📐💰📝📞🪪🔗]|https?:\/\/)/)[0]
+      .trim()
+      .replace(/^[\s,.-]+|[\s,.-]+$/g, '');
     // stop at first known keyword boundary
     const stopWords = ['مساحه', 'مساحة', 'مساحتها', 'مساحته', 'شارع', 'سوم', 'حد', 'متر', 'الموقع', 'عمر', 'عمرها', 'مكونه', 'تتكون', 'على', 'في', 'موقع', 'الصافي', 'وصلت', 'درج', 'نظام', 'دخل', 'دخلها', 'قريب', 'تشطيب', 'تواصل', 'للتواصل', 'واتساب', 'السوم', 'سيمت', 'بئر', 'بير', 'كهرب', 'كهرباء', 'عدد', 'مطلوب', 'السعر', 'شمال', 'جنوب', 'شرق', 'غرب', 'طريق', 'بمدينه', 'بالمدينه', 'مدينة', 'مدينه', 'بالرياض', 'مجمع', 'كمباوند', 'شقه', 'شقة', 'شقق', 'فيلا', 'دور'];
     for (const sw of stopWords) {
@@ -430,7 +454,7 @@ export function parseListingText(raw: string): ParsedListing {
   if (priceBid !== undefined || priceAsk !== undefined) {
     // classify by which keyword appeared; سوم takes display priority when both exist
     priceMode = priceBid !== undefined ? 'bid' : 'ask';
-  } else {
+  } else if (!hasAmbiguousSharedPrice) {
     // generic fallback: last big number that isn't area/street/age
     const generic = [...flat.matchAll(/(\d[\d,]{3,}(?:\.\d+)?)\s*(مليون|ملايين|الف|ألف|ر\.?س|ريال)?/g)]
       .filter((match) => !followsPerMeterUnit(flat, match) && !isInsideUrl(flat, match))
@@ -448,12 +472,19 @@ export function parseListingText(raw: string): ParsedListing {
     }
   }
 
+  if (hasAmbiguousSharedPrice) {
+    // Shared-card money without a label is intentionally left blank for review.
+    priceAsk = undefined;
+    priceBid = undefined;
+    priceAmbiguous = true;
+  }
+
   if (priceBid !== undefined) confidence.push(`السوم: ${priceBid.toLocaleString('en-US')} ر.س`);
   if (priceAsk !== undefined) confidence.push(`الحد: ${priceAsk.toLocaleString('en-US')} ر.س`);
 
   const area = typeof fields.area === 'number' ? fields.area : undefined;
   const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
-  if ((propertyType === 'land' || propertyType === 'block') && area) {
+  if (!hasAmbiguousSharedPrice && (propertyType === 'land' || propertyType === 'block') && area) {
     if (meterPrice && priceAsk === undefined && priceBid === undefined) {
       priceAsk = landTotalFromMeter(meterPrice, area);
       if (priceAsk !== undefined) confidence.push(`تم حساب قيمة الأرض من سعر المتر: ${priceAsk.toLocaleString('en-US')} ر.س`);

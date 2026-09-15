@@ -12,4 +12,15 @@ describe('autoTitle', () => {
       fields: { locationKind: 'scheme' },
     })).toBe('أرض للبيع في مخطط الخير');
   });
+
+  it('removes copied share-card separators from generated titles', () => {
+    expect(autoTitle({
+      kind: 'offer',
+      status: 'for_sale',
+      propertyType: 'land',
+      district: 'الخير —',
+      city: 'الرياض',
+      fields: {},
+    })).toBe('أرض للبيع في حي الخير');
+  });
 });

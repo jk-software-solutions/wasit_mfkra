@@ -40,6 +40,26 @@ describe('parseListingText', () => {
     expect(parsed.priceBid).toBeUndefined();
   });
 
+  it('does not convert an unlabeled Notere share-card amount into a property price', () => {
+    const parsed = parseListingText(`أرض للبيع — حي الخير
+━━━━━━━━━━━━━━
+375 م²
+3,375 ر.س
+عرض بيع أرض في مخطط الخير رقم 3543. تبلغ مساحة الأرض 375 مترًا مربعًا وتقع على شارع بعرض 15 مترًا باتجاه شمالي. العقار متاح للبيع على السوم، والتواصل مباشر مع المالك.
+━━━━━━━━━━━━━━
+الوسيط: abdullah M al omran — 966503477420
+رخصة فال: 777777
+التفاصيل والصورة
+https://notere.net/s/2HCwRwqtNZLZ7Ncfv1uI_kKfcru5SATTvlFQJnXN2TA`);
+
+    expect(parsed.kind).toBe('offer');
+    expect(parsed.district).toBe('الخير');
+    expect(parsed.fields.area).toBe(375);
+    expect(parsed.priceAsk).toBeUndefined();
+    expect(parsed.priceBid).toBeUndefined();
+    expect(parsed.priceAmbiguous).toBe(true);
+  });
+
   it('does not invent a city when the message only names a district', () => {
     const parsed = parseListingText('مطلوب فيلا شراء في حي النخيل');
     expect(parsed.city).toBe('');

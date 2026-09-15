@@ -66,7 +66,9 @@ export function autoTitle(d: Pick<Draft, 'propertyType' | 'status' | 'district' 
         ? 'استئجار'
         : 'شراء';
   const locationLabel = d.fields.locationKind === 'scheme' ? 'مخطط' : 'حي';
-  const place = d.district ? ` في ${locationLabel} ${d.district}` : d.city ? ` في ${d.city}` : '';
+  const district = d.district.replace(/[—–-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const city = d.city?.replace(/[—–-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const place = district ? ` في ${locationLabel} ${district}` : city ? ` في ${city}` : '';
   return d.kind === 'offer' ? `${type} ${action}${place}` : `مطلوب ${type} ${action}${place}`;
 }
 
