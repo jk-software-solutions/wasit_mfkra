@@ -87,6 +87,10 @@ function modelLocationValues(value: unknown, text: string) {
     .filter((item, index, entries) => entries.indexOf(item) === index);
 }
 
+function isBlank(value: unknown) {
+  return value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+}
+
 /**
  * Gives Gemini machine-detected, explicitly stated facts as a cross-check.
  * The raw broker message remains authoritative, so weak regex hints cannot
@@ -137,23 +141,21 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   const ambiguousSharedPrice = hasUnlabeledNotereSharePrice(text);
   const unpricedStatus = hasUnpricedPriceStatus(text);
 
-  if (local.contactNumber) source.contactNumber = local.contactNumber;
+  if (isBlank(source.contactNumber) && local.contactNumber) source.contactNumber = local.contactNumber;
 
-  // Keep only locations that can be evidenced in the broker's message. This
-  // blocks common reverse-geocoding/AI mistakes such as municipality names.
-  source.city = local.city || (sourceMentions(source.city, text) ? source.city.trim() : null);
-  source.districts = local.district ? [local.district] : modelLocationValues(source.districts, text);
-  source.locationKind = localFields.locationKind === "scheme" ? "scheme" : null;
+  // Gemini owns the semantic decision. We only reject locations it invented
+  // and fill a blank field from explicit text, preventing municipality drift.
+  source.city = sourceMentions(source.city, text) ? source.city.trim() : local.city || null;
+  const aiDistricts = modelLocationValues(source.districts, text);
+  source.districts = aiDistricts.length ? aiDistricts : local.district ? [local.district] : [];
+  if (source.locationKind !== "scheme") source.locationKind = localFields.locationKind === "scheme" ? "scheme" : null;
 
-  if (local.kind) source.recordType = local.kind;
-  if (local.kind === "offer") source.transactionType = local.status === "for_rent" ? "rent" : "sale";
-  if (local.kind === "request") source.transactionType = local.status === "rent" ? "rent_request" : "buy";
-  source.category = local.category ?? null;
+  if (isBlank(source.category) && local.category) source.category = local.category;
 
-  if (propertyTypeIsExplicit(text)) {
+  if (propertyTypeIsExplicit(text) && (isBlank(source.propertyType) || source.propertyType === "other")) {
     source.propertyType = schemaPropertyType(local.propertyType);
-    if (localFields.customPropertyType) source.customPropertyType = localFields.customPropertyType;
   }
+  if (isBlank(source.customPropertyType) && localFields.customPropertyType) source.customPropertyType = localFields.customPropertyType;
 
   const trustedFields = ["area", "areaMin", "areaMax", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "bedrooms", "bathrooms", "age", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome", "offerCapacity", "advertisementNo"];
   const fieldMap: Record<string, string> = {
@@ -167,17 +169,19 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   for (const key of trustedFields) {
     const value = localFields[key];
     if (value === undefined) continue;
-    source[fieldMap[key] ?? key] = key === "frontages" && typeof value === "string"
+    const target = fieldMap[key] ?? key;
+    if (!isBlank(source[target])) continue;
+    source[target] = key === "frontages" && typeof value === "string"
       ? value.split(/[,،]/).map((item) => item.trim()).filter(Boolean)
       : value;
-    if (key === "frontages" && typeof value === "string") source.facade = value;
+    if (key === "frontages" && typeof value === "string" && isBlank(source.facade)) source.facade = value;
   }
 
   if (local.priceAsk !== undefined && !local.priceAmbiguous) {
-    if (local.kind === "request") source.maximumBudget = local.priceAsk;
-    else source.price = local.priceAsk;
+    if (local.kind === "request" && isBlank(source.maximumBudget)) source.maximumBudget = local.priceAsk;
+    else if (local.kind === "offer" && isBlank(source.price)) source.price = local.priceAsk;
   }
-  if (local.priceBid !== undefined && !local.priceAmbiguous) source.priceBid = local.priceBid;
+  if (local.priceBid !== undefined && !local.priceAmbiguous && isBlank(source.priceBid)) source.priceBid = local.priceBid;
   if (/البيع\s+فرق\s+السوم/.test(normalizedSource(text))) source.price = null;
 
   if (ambiguousSharedPrice || unpricedStatus) {
@@ -189,8 +193,8 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   }
 
   if (local.contactName) {
-    if (local.kind === "offer") source.ownerName = local.contactName;
-    else source.clientName = local.contactName;
+    if (local.kind === "offer" && isBlank(source.ownerName)) source.ownerName = local.contactName;
+    else if (local.kind === "request" && isBlank(source.clientName)) source.clientName = local.contactName;
   }
 
   // Let AI compose a different, polished note for each listing. The local
@@ -204,6 +208,6 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
     source.clientName = null;
     source.contactNumber = null;
   }
-  if (localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
+  if (isBlank(source.offerCapacity) && localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
   return source;
 }

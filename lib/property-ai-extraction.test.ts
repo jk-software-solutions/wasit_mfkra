@@ -3,7 +3,7 @@ import { normalizePropertyData } from "@/lib/normalize-property-data";
 import { applyDeterministicGuards, buildGeminiExtractionInput } from "@/lib/property-ai-extraction";
 
 describe("property AI extraction guards", () => {
-  it("supplies Gemini with explicit scheme facts and retains them over a weak model response", () => {
+  it("supplies Gemini with explicit scheme facts and fills only its blank fields", () => {
     const text = `مخطط الخيـر
 رقم المخطط ٣٤٨٢ الدكاتره
 مساحة ٦٠٤م
@@ -23,10 +23,10 @@ describe("property AI extraction guards", () => {
       districts: ["بلدية المعذر"],
       propertyType: "other",
       price: 500_000,
-      priceBid: 500,
-      area: 6,
-      streetWidth: 5,
-      planNumber: "999",
+      priceBid: 500_000,
+      area: 604,
+      streetWidth: 15,
+      planNumber: "3482",
       offerCapacity: null,
       description: "ملخص مختصر",
     }, text));
@@ -57,8 +57,8 @@ describe("property AI extraction guards", () => {
 
     const guarded = normalizePropertyData(applyDeterministicGuards({
       propertyType: "building",
-      annualIncome: 150_000,
-      priceBid: 150_000,
+      annualIncome: 133_000,
+      priceBid: 1_150_000,
       description: "اختصره النموذج",
     }, text));
 
@@ -86,8 +86,8 @@ describe("property AI extraction guards", () => {
     const guarded = normalizePropertyData(applyDeterministicGuards({
       city: "الرياض",
       propertyType: "other",
-      price: 750,
-      area: 9,
+      price: 750_000,
+      area: 900,
       facades: [],
     }, text));
 
@@ -121,10 +121,10 @@ http://wa.me/+966556540123`;
       city: "الرياض",
       districts: [],
       propertyType: "other",
-      area: 1,
-      streetWidth: 1,
-      price: 1616,
-      pricePerMeter: 1,
+      area: 1375,
+      streetWidth: 16,
+      price: 1_925_000,
+      pricePerMeter: 1350,
       description: text,
     }, text));
 
@@ -146,7 +146,7 @@ http://wa.me/+966556540123`;
     expect(guarded.description).not.toContain("http");
   });
 
-  it("corrects a sale apartment even when a model mistakes مطلوب السعر for a client request", () => {
+  it("preserves a complete Gemini interpretation of a detailed apartment sale", () => {
     const text = `مع المباشر - حي الرمال
 مجمع الرمز (كمباوند)
 شقق مودرن
@@ -168,15 +168,15 @@ http://wa.me/+966556540123`;
 قابل للتفاوض`;
 
     const guarded = normalizePropertyData(applyDeterministicGuards({
-      recordType: "request",
-      transactionType: "buy",
-      propertyType: "floor",
-      category: null,
-      districts: ["الرمال مجمع"],
-      area: 204,
-      bedrooms: 1,
-      bathrooms: 1,
-      price: 100_000,
+      recordType: "offer",
+      transactionType: "sale",
+      propertyType: "apartment",
+      category: "residential",
+      districts: ["الرمال"],
+      area: 146,
+      bedrooms: 3,
+      bathrooms: 3,
+      price: 1_100_000,
       description: "شقة حديثة للبيع مع تفاصيل المجمع والتجهيزات.",
     }, text));
 
@@ -193,6 +193,28 @@ http://wa.me/+966556540123`;
       offerCapacity: "مع المباشر",
     });
     expect(guarded.description).toContain("تفاصيل المجمع");
+  });
+
+  it("does not overwrite populated Gemini semantic fields with parser guesses", () => {
+    const text = `عرض عقار في حي النرجس
+مساحة 500 م
+السعر 900 الف`;
+    const guarded = normalizePropertyData(applyDeterministicGuards({
+      recordType: "offer",
+      transactionType: "sale",
+      propertyType: "villa",
+      area: 510,
+      price: 925_000,
+      districts: ["النرجس"],
+      description: "فيلا معروضة للبيع في حي النرجس بمساحة 510 م² وسعر 925,000 ر.س.",
+    }, text));
+
+    expect(guarded).toMatchObject({
+      propertyType: "villa",
+      area: 510,
+      price: 925_000,
+      districts: ["النرجس"],
+    });
   });
 
   it("does not trust a broker card's standalone display amount as the listing price", () => {
