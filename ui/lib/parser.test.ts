@@ -83,7 +83,7 @@ https://maps.google.com/?q=25.0823517,46.4689217`);
       area: 375,
       streetWidth: 15,
       frontages: 'شمالية',
-      offerCapacity: 'مباشر مع المالك',
+      offerCapacity: 'مع المالك',
     });
   });
 
@@ -141,6 +141,17 @@ https://wa.me/966505257656`);
     expect(parsed.contactNumber).toBe('966564115462');
   });
 
+  it('keeps a building as the advertised property when apartment units are mentioned', () => {
+    const parsed = parseListingText(`للبيع عمارة سكنية في حي اليمامة
+مساحتها 223م وعلى شارع 10م
+تتكون من 5 شقق و6 عدادات كهرباء
+مباشرة مع المالك`);
+
+    expect(parsed.propertyType).toBe('building');
+    expect(parsed.category).toBe('residential');
+    expect(parsed.fields).toMatchObject({ apartmentsCount: 5, offerCapacity: 'مع المالك' });
+  });
+
   it('keeps an explicitly stated land type and Arabic-digit plan details on the first pass', () => {
     const parsed = parseListingText(`للبيع ارض في ملهم
 مخطط ٨٨٣
@@ -154,7 +165,7 @@ https://wa.me/966505257656`);
     expect(parsed.city).toBe('ملهم');
     expect(parsed.fields).toMatchObject({ area: 900, planNo: '883', streetWidth: 20, frontages: 'جنوبية، غربية' });
     expect(parsed.priceAsk).toBe(750_000);
-    expect(parsed.fields.offerCapacity).toBe('مباشر مع المالك');
+    expect(parsed.fields.offerCapacity).toBe('مع المالك');
   });
 
   it('extracts a named scheme, direct-owner capacity, and broker shorthand price without waiting for AI', () => {
@@ -170,7 +181,7 @@ https://maps.app.goo.gl/PzgbujmsSfwPkj99A?g_st=iw`);
 
     expect(parsed.propertyType).toBe('land');
     expect(parsed.district).toBe('الخير');
-    expect(parsed.fields).toMatchObject({ locationKind: 'scheme', planNo: '3482', area: 604, streetWidth: 15, frontages: 'جنوبية', offerCapacity: 'مباشر مع المالك' });
+    expect(parsed.fields).toMatchObject({ locationKind: 'scheme', planNo: '3482', area: 604, streetWidth: 15, frontages: 'جنوبية', offerCapacity: 'مع المالك' });
     expect(parsed.priceBid).toBe(500_000);
     expect(parsed.priceAsk).toBeUndefined();
     expect(parsed.notes).toContain('الطبيعه شرط يوجد فديو');

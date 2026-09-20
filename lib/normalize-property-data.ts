@@ -68,6 +68,7 @@ export function normalizePropertyData(input: unknown): PropertyData {
     bathrooms: scalarToNullableInteger(source.bathrooms),
     propertyAge: scalarToNullableNumber(source.propertyAge),
     maximumPropertyAge: scalarToNullableNumber(source.maximumPropertyAge),
+    apartmentsCount: scalarToNullableInteger(source.apartmentsCount),
     licenseNumber: scalarToNullableString(source.licenseNumber),
     falLicenseNumber: scalarToNullableString(source.falLicenseNumber),
     advertisementNumber: scalarToNullableString(source.advertisementNumber),

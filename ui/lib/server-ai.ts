@@ -28,6 +28,7 @@ export type ServerPropertyData = {
   bathrooms: number | null;
   propertyAge: number | null;
   maximumPropertyAge: number | null;
+  apartmentsCount: number | null;
   licenseNumber: string | null;
   falLicenseNumber: string | null;
   advertisementNumber: string | null;
@@ -156,6 +157,7 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
   if (data.bathrooms) fields.bathrooms = data.bathrooms;
   if (data.propertyAge !== null) fields.age = data.propertyAge;
   if (data.maximumPropertyAge !== null) fields.maxAge = data.maximumPropertyAge;
+  if (data.apartmentsCount) fields.apartmentsCount = data.apartmentsCount;
   if (data.lengths) fields.lengths = data.lengths;
   if (data.planNumber) fields.planNo = data.planNumber;
   if (data.blockNumber) fields.blockNo = data.blockNumber;

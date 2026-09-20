@@ -226,6 +226,11 @@ export function parseListingText(raw: string): ParsedListing {
       .sort((a, b) => a.index - b.index)[0];
     if (firstMention) propertyType = firstMention.type;
   }
+  // A building ad naturally mentions its apartments.  Those units must not
+  // turn the advertised building into an apartment merely because "شقة" was
+  // written first in a detail line.
+  const buildingIsSubject = /(?:للبيع|للايجار|للإيجار|عرض|عماره|العماره)\s+(?:عماره|العماره)|(?:عماره|العماره)\s+(?:مكونه|تتكون|فيها|بها|تضم|مساح)/.test(flat);
+  if (buildingIsSubject && /(?:عماره|العماره|عمائر)/.test(flat)) propertyType = 'building';
   if (propertyType === 'block' && /رقم\s*المخطط|رقم\s*القطع[ههة]|المخطط\s+حي|مساح|شارع/.test(flat)) {
     propertyType = 'land';
   }
@@ -236,11 +241,22 @@ export function parseListingText(raw: string): ParsedListing {
       ? 'industrial'
       : /زراعي/.test(flat)
         ? 'agricultural'
-        : /سكني/.test(flat) || ['villa', 'apartment', 'floor'].includes(propertyType)
+        : /سكني/.test(flat) || ['villa', 'apartment', 'building', 'floor'].includes(propertyType)
           ? 'residential'
           : undefined;
-  const offerCapacityMatch = flat.match(/(العرض\s+للمشتري|مباشر\s+مع\s+المالك|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|للمشتري|مباشر)/);
-  if (offerCapacityMatch) fields.offerCapacity = offerCapacityMatch[1];
+  const offerCapacityMatch = flat.match(/(العرض\s+للمشتري|مباشر(?:ه)?\s+مع\s+المالك|مع\s+المالك\s+مباشر(?:ه)?|مع\s+الوكيل|مع\s+المباشر|مع\s+وسيط|للمشتري|صفه\s+العرض\s*[:：-]?\s*(?:مباشر|مع\s+المالك|مع\s+الوكيل|مع\s+المباشر)|مباشر)/);
+  if (offerCapacityMatch) {
+    const value = offerCapacityMatch[1];
+    fields.offerCapacity = /العرض\s+للمشتري|للمشتري/.test(value)
+      ? 'العرض للمشتري'
+      : /مع\s+المالك/.test(value)
+        ? 'مع المالك'
+        : /مع\s+الوكيل/.test(value)
+          ? 'مع الوكيل'
+          : /مع\s+المباشر/.test(value)
+            ? 'مع المباشر'
+            : 'مباشر';
+  }
 
   // ---- district / scheme: حي X or مخطط X ----
   let district = '';
@@ -424,8 +440,10 @@ export function parseListingText(raw: string): ParsedListing {
     fields.annualIncome = annualIncome;
     confidence.push(`الدخل السنوي: ${annualIncome.toLocaleString('en-US')} ر.س`);
   }
-  const apartmentsMatch = flat.match(/(?:عدد\s+)?(\d+)\s*شقق/);
-  if (apartmentsMatch && propertyType === 'building') fields.apartmentsCount = parseInt(apartmentsMatch[1], 10);
+  const apartmentsMatch = flat.match(/(?:عدد\s+)?(\d+)\s*(?:شقق|وحدات\s+سكنيه)/);
+  // Keep the explicit count as evidence even if a model temporarily chooses
+  // the wrong type; it becomes visible as soon as "عمارة" is selected.
+  if (apartmentsMatch) fields.apartmentsCount = parseInt(apartmentsMatch[1], 10);
 
   const contactNameMatch = flat.match(/(?:جوال|جواله|هاتف|للتواصل)\s*[^\d]{0,8}\d[\d\s-]{8,14}\s+([\u0600-\u06FF][\u0600-\u06FF\s]{1,30})(?=\s|$)/);
   let contactName = contactNameMatch?.[1]?.trim();

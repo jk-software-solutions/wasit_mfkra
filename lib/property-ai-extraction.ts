@@ -2,6 +2,7 @@ import { hasUnlabeledNotereSharePrice, hasUnpricedPriceStatus, isNotereShareText
 
 const explicitPropertyPattern = /(?:^|[^\u0600-\u06FF])(?:ارض|الارض|قطعه|القطعه|فيلا|الفيلا|فله|الفله|فلتين|فيلتين|فيلاين|فلل|شقه|الشقه|شقتين|شقق|عماره|العماره|عمارتين|عمائر|دور|الدور|دورين|ادوار|طابق|طوابق|بلك|البلك|مستودع|المستودع|استراحه|الاستراحه|شاليه|مكتب|المكتب|مكتبي|محل|المحل|مزرعه|المزرعه|مزرعتين|مزارع|برج|البرج|برجين|ابراج)(?=$|[^\u0600-\u06FF])/;
 const landStructurePattern = /(?:مخطط|رقم\s*المخطط|رقم\s*القطع[ههة]|الاطوال|الأطوال|الاضلاع|الأضلاع)/;
+const explicitBuildingSubjectPattern = /(?:^|\n)\s*(?:للبيع\s+)?(?:عماره|العماره)\b|(?:للبيع|للايجار|للإيجار|عرض|عماره|العماره)\s+(?:عماره|العماره)|(?:عماره|العماره)\s+(?:مكونه|تتكون|فيها|بها|تضم|مساح)/;
 
 export function schemaPropertyType(value: string) {
   const map: Record<string, string> = {
@@ -116,7 +117,7 @@ export function buildGeminiExtractionInput(text: string) {
     area: "area", areaMin: "minimumArea", areaMax: "maximumArea", streetWidth: "streetWidth",
     lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber",
     meterPrice: "pricePerMeter", frontages: "facades", bedrooms: "bedrooms", bathrooms: "bathrooms",
-    age: "propertyAge", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors",
+    age: "propertyAge", apartmentsCount: "apartmentsCount", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors",
     parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome",
     offerCapacity: "offerCapacity", advertisementNo: "advertisementNumber",
   };
@@ -155,14 +156,20 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
   if (propertyTypeIsExplicit(text) && (isBlank(source.propertyType) || source.propertyType === "other")) {
     source.propertyType = schemaPropertyType(local.propertyType);
   }
+  // This is a structural fact, not a competing interpretation: a building
+  // containing apartments is still advertised as a building.
+  if (explicitBuildingSubjectPattern.test(normalizedSource(text))) {
+    source.propertyType = "building";
+    if (isBlank(source.category)) source.category = "residential";
+  }
   if (isBlank(source.customPropertyType) && localFields.customPropertyType) source.customPropertyType = localFields.customPropertyType;
 
-  const trustedFields = ["area", "areaMin", "areaMax", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "bedrooms", "bathrooms", "age", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome", "offerCapacity", "advertisementNo"];
+  const trustedFields = ["area", "areaMin", "areaMax", "streetWidth", "lengths", "planNo", "blockNo", "plotNo", "meterPrice", "frontages", "bedrooms", "bathrooms", "age", "apartmentsCount", "floors", "builtUpArea", "basementFloors", "parkingPerBasement", "parkingTotal", "annualIncome", "offerCapacity", "advertisementNo"];
   const fieldMap: Record<string, string> = {
     area: "area", areaMin: "minimumArea", areaMax: "maximumArea", streetWidth: "streetWidth",
     lengths: "lengths", planNo: "planNumber", blockNo: "blockNumber", plotNo: "plotNumber",
     meterPrice: "pricePerMeter", frontages: "facades", bedrooms: "bedrooms", bathrooms: "bathrooms",
-    age: "propertyAge", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors",
+    age: "propertyAge", apartmentsCount: "apartmentsCount", floors: "floors", builtUpArea: "builtUpArea", basementFloors: "basementFloors",
     parkingPerBasement: "parkingPerBasement", parkingTotal: "parkingTotal", annualIncome: "annualIncome",
     offerCapacity: "offerCapacity", advertisementNo: "advertisementNumber",
   };
@@ -208,6 +215,8 @@ export function applyDeterministicGuards(aiValue: unknown, text: string) {
     source.clientName = null;
     source.contactNumber = null;
   }
-  if (isBlank(source.offerCapacity) && localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
+  // The editor uses a fixed set of relationship choices. When the original
+  // ad states one, normalize Gemini's wording to that exact selectable value.
+  if (localFields.offerCapacity) source.offerCapacity = localFields.offerCapacity;
   return source;
 }

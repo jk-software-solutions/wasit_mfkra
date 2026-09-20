@@ -20,17 +20,22 @@ const NAV_ITEMS = [
 
 export function Layout() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationClock, setNotificationClock] = useState(0);
   const { openQuickAdd } = useApp();
   const { listings, profile, notifications } = useDB();
   const location = useLocation();
   const overdueCount = listings.filter(isOverdue).length;
-  const unreadCount = notifications.filter((item) => !item.read).length;
-  const firstUnread = notifications.find((item) => !item.read);
+  const notificationIsReady = (item: typeof notifications[number]) => !item.snoozedUntil || Date.parse(item.snoozedUntil) <= notificationClock;
+  const unreadCount = notifications.filter((item) => !item.read && notificationIsReady(item)).length;
+  const firstUnread = notifications.find((item) => !item.read && notificationIsReady(item));
   const isMapPage = location.pathname === '/map';
   const isAdminPage = location.pathname === '/admin';
 
   useEffect(() => {
-    const sync = () => void syncNotifications();
+    const sync = () => {
+      setNotificationClock(Date.now());
+      void syncNotifications();
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') sync();
     };
@@ -191,7 +196,10 @@ export function Layout() {
           <button onClick={() => db.markNotificationRead(firstUnread.id)} className="absolute left-2 top-2 text-xs text-slate-400" aria-label="إخفاء الإشعار">×</button>
           <p className="pe-6 text-sm font-extrabold">{firstUnread.title}</p>
           <p className="mt-1 max-h-12 overflow-hidden text-xs leading-6 text-slate-300">{firstUnread.body}</p>
-          <button onClick={() => setNotificationsOpen(true)} className="mt-2 text-xs font-extrabold text-[#e5bc55]">عرض الإشعار</button>
+          <div className="mt-2 flex items-center gap-4">
+            <button onClick={() => setNotificationsOpen(true)} className="text-xs font-extrabold text-[#e5bc55]">عرض الإشعار</button>
+            <button onClick={() => db.snoozeNotification(firstUnread.id)} className="text-xs font-extrabold text-slate-300 hover:text-white">ذكرني لاحقاً</button>
+          </div>
         </div>
       )}
 

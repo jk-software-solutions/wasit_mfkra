@@ -41,7 +41,7 @@ describe("property AI extraction guards", () => {
       planNumber: "3482",
       price: null,
       priceBid: 500_000,
-      offerCapacity: "مباشر مع المالك",
+      offerCapacity: "مع المالك",
     });
     expect(guarded.description).toContain("السوم 500,000 ر.س");
   });
@@ -74,6 +74,27 @@ describe("property AI extraction guards", () => {
     expect(guarded.description).toContain("الدخل السنوي 133,000 ر.س");
   });
 
+  it("keeps a building distinct from its apartment units and preserves their count", () => {
+    const text = `للبيع عمارة مجددة بالكامل في حي اليمامة
+مساحتها 223م شارع 10 م
+تتكون من 5 شقق و6 عدادات كهرباء
+مباشرة مع المالك`;
+    const guarded = normalizePropertyData(applyDeterministicGuards({
+      propertyType: "apartment",
+      category: null,
+      apartmentsCount: null,
+      description: "عمارة مكونة من وحدات سكنية.",
+      offerCapacity: "مباشر مع المالك",
+    }, text));
+
+    expect(guarded).toMatchObject({
+      propertyType: "building",
+      category: "residential",
+      apartmentsCount: 5,
+      offerCapacity: "مع المالك",
+    });
+  });
+
   it("keeps an explicitly named town instead of an AI-invented parent city", () => {
     const text = `للبيع ارض في ملهم
 مخطط ٨٨٣
@@ -100,7 +121,7 @@ describe("property AI extraction guards", () => {
       lengths: "30×30",
       planNumber: "883",
       price: 750_000,
-      offerCapacity: "مباشر مع المالك",
+      offerCapacity: "مع المالك",
     });
   });
 

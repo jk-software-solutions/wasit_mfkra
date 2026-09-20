@@ -323,13 +323,17 @@ function reminderFromBackend(value: unknown): Reminder | null {
 function notificationFromBackend(value: unknown): NotificationItem {
   const raw = asObject(value);
   const level = asString(raw.level) || asString(raw.type);
+  const legacyBody = asString(raw.body);
+  const legacyListingId = legacyBody.match(/\[([^\]]+)\]\s*$/)?.[1];
   return {
     id: asString(raw.id, uid()),
     title: asString(raw.title, 'إشعار'),
-    body: asString(raw.body),
+    body: legacyBody.replace(/\s*\[[^\]]+\]\s*$/, '').trim(),
     level: level === 'warning' || level === 'success' ? level : 'info',
     createdAt: asString(raw.createdAt) || now(),
     read: raw.read === true || Boolean(raw.readAt),
+    listingId: asString(raw.listingId) || legacyListingId || undefined,
+    snoozedUntil: asString(raw.snoozedUntil) || undefined,
   };
 }
 
@@ -390,14 +394,15 @@ export function initializeDB(workspaceValue: unknown, user: BackendUser) {
     .map(notificationFromBackend);
 
   for (const listing of listings.filter((item) => !item.deletedAt && isOverdue(item))) {
-    if (!notifications.some((item) => item.body.includes(listing.id))) {
+    if (!notifications.some((item) => item.listingId === listing.id)) {
       notifications.unshift({
         id: uid(),
         title: 'موعد تحديث الإعلان',
-        body: `حان موعد مراجعة "${listing.title}". [${listing.id}]`,
+        body: `راجِع "${listing.title}" الآن: تأكد من توفر العقار وحدّث السعر أو الحالة عند الحاجة.`,
         level: 'warning',
         createdAt: now(),
         read: false,
+        listingId: listing.id,
       });
     }
   }
@@ -449,7 +454,7 @@ export async function syncNotifications(): Promise<void> {
 
   const remote = body.notifications.map(notificationFromBackend);
   const existing = new Map(state.notifications.map((item) => [item.id, item]));
-  const localReminderNotifications = state.notifications.filter((item) => !remote.some((serverItem) => serverItem.id === item.id) && /\[[^\]]+\]$/.test(item.body));
+  const localReminderNotifications = state.notifications.filter((item) => !remote.some((serverItem) => serverItem.id === item.id) && Boolean(item.listingId));
   state = {
     ...state,
     notifications: [...remote.map((item) => existing.get(item.id)?.read ? { ...item, read: true } : item), ...localReminderNotifications]
@@ -507,7 +512,7 @@ export const db = {
         ...current,
         listings: current.listings.map((item) => item.id === id ? { ...item, lastRefreshedAt: refreshedAt, updatedAt: refreshedAt } : item),
         reminders: current.reminders.map((item) => item.listingId === id ? { ...item, dueAt: dueAtFrom(refreshedAt, listing?.refreshIntervalDays ?? 14), status: 'scheduled' } : item),
-        notifications: current.notifications.map((item) => item.body.includes(`[${id}]`) ? { ...item, read: true } : item),
+        notifications: current.notifications.map((item) => item.listingId === id ? { ...item, read: true, snoozedUntil: undefined } : item),
         activity: logActivity(current, 'refreshed', 'تم التحديث وأعيد ضبط مؤقت المتابعة', id, listing?.title),
       };
     });
@@ -566,6 +571,13 @@ export const db = {
     setState((current) => ({
       ...current,
       notifications: current.notifications.map((item) => item.id === id ? { ...item, read: true } : item),
+    }));
+  },
+  snoozeNotification(id: string, hours = 24) {
+    const snoozedUntil = new Date(Date.now() + hours * 3600000).toISOString();
+    setState((current) => ({
+      ...current,
+      notifications: current.notifications.map((item) => item.id === id ? { ...item, snoozedUntil } : item),
     }));
   },
   addShareLog(log: Omit<ShareLog, 'id' | 'createdAt'>) {

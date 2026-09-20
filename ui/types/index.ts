@@ -115,6 +115,10 @@ export interface NotificationItem {
   level: 'info' | 'warning' | 'success';
   createdAt: string;
   read: boolean;
+  /** Listing context makes reminders actionable without exposing an opaque id. */
+  listingId?: string;
+  /** Deferred alerts remain unread but do not interrupt the broker until due. */
+  snoozedUntil?: string;
 }
 
 export type SharePlatform = 'whatsapp' | 'x';
