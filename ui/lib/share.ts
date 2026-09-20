@@ -48,7 +48,11 @@ function cleanTemplateOutput(value: string): string {
 }
 
 function renderTemplate(template: string, tokens: Record<string, string>): string {
-  return cleanTemplateOutput(template.replace(/\{([^{}]+)\}/g, (full, key: string) => tokens[key.trim()] ?? full));
+  return cleanTemplateOutput(template.split('\n').map((line) => {
+    const keys = [...line.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1].trim());
+    if (keys.length > 0 && keys.every((key) => !(tokens[key] ?? '').trim())) return '';
+    return line.replace(/\{([^{}]+)\}/g, (full, key: string) => tokens[key.trim()] ?? full);
+  }).join('\n'));
 }
 
 function selectedPrice(listing: Listing, opts: ShareOptions): string {
@@ -70,11 +74,11 @@ function shareTemplateTokens(listing: Listing, opts: ShareOptions, profile: Prof
     'السعر': selectedPrice(listing, opts),
     'السوم': opts.showPrice && listing.priceBid ? fmtMoney(listing.priceBid) : '',
     'المساحة': opts.includeArea && listing.fields.area ? `${listing.fields.area} م²` : '',
-    'الملاحظات': listing.notes ?? '',
+    'الملاحظات': opts.includeNotes !== false ? listing.notes ?? '' : '',
     'رابط الخريطة': mapUrl,
-    'اسم الوسيط': profile.name,
-    'جوال الوسيط': profile.phone,
-    'رخصة فال': profile.falLicense,
+    'اسم الوسيط': opts.showBrokerNumber ? profile.name : '',
+    'جوال الوسيط': opts.showBrokerNumber ? profile.phone : '',
+    'رخصة فال': opts.showBrokerNumber ? profile.falLicense : '',
   };
 }
 
@@ -104,7 +108,7 @@ export function buildShareMessage(listing: Listing, opts: ShareOptions, profile:
     }
   }
 
-  if (listing.notes) lines.push(`📝 ${listing.notes}`);
+  if (opts.includeNotes !== false && listing.notes) lines.push(`📝 ${listing.notes}`);
   if (opts.includeMap && listing.lat !== undefined && listing.lng !== undefined) lines.push(`📍 الموقع: https://www.google.com/maps?q=${listing.lat},${listing.lng}`);
   lines.push('━━━━━━━━━━━━━━');
 

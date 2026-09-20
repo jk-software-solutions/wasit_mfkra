@@ -128,6 +128,8 @@ export interface ShareOptions {
   showBrokerNumber: boolean;
   showBidInstead: boolean; // إظهار السوم بدل الحد
   includeArea: boolean;
+  /** Include the AI/editorial notes in a share message. */
+  includeNotes?: boolean;
   includeMap: boolean;
   includeImage: boolean;
   includeQuickLink: boolean;

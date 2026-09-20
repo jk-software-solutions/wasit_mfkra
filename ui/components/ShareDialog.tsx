@@ -16,6 +16,7 @@ const OPTION_DEFS: Array<{ key: keyof ShareOptions; label: string; emoji: string
   { key: 'showBrokerNumber', label: 'إظهار رقم الوسيط', emoji: '📞' },
   { key: 'showBidInstead', label: 'إظهار السوم بدل الحد', emoji: '💬' },
   { key: 'includeArea', label: 'إظهار المساحة', emoji: '📐' },
+  { key: 'includeNotes', label: 'إظهار الملاحظات', emoji: '📝' },
   { key: 'includeMap', label: 'إظهار رابط الموقع', emoji: '📍' },
   { key: 'includeImage', label: 'إظهار رابط الصورة', emoji: '🖼️' },
   { key: 'includeQuickLink', label: 'تضمين رابط تصفح سريع', emoji: '🔗' },
@@ -36,6 +37,7 @@ export function ShareDialog({
     showBrokerNumber: true,
     showBidInstead: false,
     includeArea: true,
+    includeNotes: true,
     includeMap: false,
     includeImage: true,
     includeQuickLink: false,
@@ -54,6 +56,13 @@ export function ShareDialog({
     return (opts.includeQuickLink || opts.includeImage) && publicUrl ? `${base}\n🔗 التفاصيل${opts.includeImage ? ' والصورة' : ''}\n${publicUrl}` : base;
   }, [listing, opts, profile, publicUrl]);
   const message = messageOverride ?? generatedMessage;
+
+  const toggleOption = (key: keyof ShareOptions, value: boolean) => {
+    // A manually edited message belongs to the previous option set. Clear it
+    // when a checkbox changes so the preview and the sent text cannot diverge.
+    setMessageOverride(null);
+    setOpts((current) => ({ ...current, [key]: value }));
+  };
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) setMessageOverride(null);
@@ -132,7 +141,7 @@ export function ShareDialog({
             >
               <Checkbox
                 checked={opts[key]}
-                onCheckedChange={(v) => setOpts((o) => ({ ...o, [key]: Boolean(v) }))}
+                onCheckedChange={(v) => toggleOption(key, Boolean(v))}
                 className="border-[#c9972f]/50 data-[state=checked]:bg-[#c9972f] data-[state=checked]:text-[#0f1f3d]"
               />
               <span className="text-sm font-semibold text-slate-200">

@@ -18,6 +18,30 @@ describe('saved broker message templates', () => {
     expect(buildShareMessage(listing, { showPrice: true, showBrokerNumber: true, showBidInstead: false, includeArea: true, includeMap: false, includeImage: false, includeQuickLink: false }, profile)).toBe('عرض أرض في حي الملقا - 750,000 ر.س - وسيط الاختبار');
   });
 
+  it('does not leak optional fields when every share option is disabled', () => {
+    const plainProfile = { ...profile, shareTemplate: undefined };
+    const message = buildShareMessage({ ...listing, notes: 'ملاحظة لا يجب إرسالها' }, {
+      showPrice: false,
+      showBrokerNumber: false,
+      showBidInstead: false,
+      includeArea: false,
+      includeNotes: false,
+      includeMap: false,
+      includeImage: false,
+      includeQuickLink: false,
+    }, plainProfile);
+
+    expect(message).toContain('أرض للبيع');
+    expect(message).not.toContain('750,000');
+    expect(message).not.toContain('900 م²');
+    expect(message).not.toContain('ملاحظة لا يجب إرسالها');
+    expect(message).not.toContain('google.com');
+    expect(message).not.toContain('966500000000');
+    expect(message).not.toContain('💰');
+    expect(message).not.toContain('📝');
+    expect(message).not.toContain('📞');
+  });
+
   it('renders the approved refresh template', () => {
     expect(buildRefreshMessage(listing, profile)).toBe('مرحباً أبو اختبار، حدّث لي أرض اختبار — العقار متاحاً');
   });
