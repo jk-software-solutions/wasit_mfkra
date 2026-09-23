@@ -10,15 +10,15 @@ import { applyDeterministicGuards, buildGeminiExtractionInput, formatProfessiona
 
 export const runtime = "nodejs";
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const DEFAULT_GEMINI_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash"];
-const MAX_TEMPORARY_MODEL_ATTEMPTS = 2;
-const MODEL_REQUEST_TIMEOUT_MS = 20_000;
+const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
+const DEFAULT_GEMINI_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-flash-latest"];
+const MODEL_REQUEST_TIMEOUT_MS = 10_000;
 // Gemini structured Arabic extraction can take longer than a plain text reply.
-// Keep the broker-facing wait bounded, but allow one complete model response.
-const DEFAULT_AI_TIMEOUT_MS = 25_000;
-const AI_QUOTA_COOLDOWN_MS = 60_000;
-let quotaCooldownUntil = 0;
+// Keep the broker-facing wait bounded while allowing a second model to answer.
+const DEFAULT_AI_TIMEOUT_MS = 22_000;
+const MODEL_COOLDOWN_MS = 30_000;
+const MIN_MODEL_REMAINING_MS = 1_500;
+const modelCooldownUntil = new Map<string, number>();
 
 const requestSchema = z.object({
   text: z.string().trim().min(1, "النص مطلوب.").max(6000, "النص طويل جداً. الحد الأقصى 6000 حرف."),
@@ -138,9 +138,21 @@ function modelCandidates() {
   return [...new Set([configured, ...environmentFallbacks, ...DEFAULT_GEMINI_FALLBACK_MODELS])];
 }
 
+class GeminiRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterMs: number | null = null,
+  ) {
+    super(message);
+  }
+}
+
 function isTemporaryProviderError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  return /\b(?:429|500|502|503|504)\b|UNAVAILABLE|high demand|timeout|temporarily/i.test(message);
+  return error instanceof GeminiRequestError
+    ? error.status === 429 || error.status >= 500
+    : /\b(?:429|500|502|503|504)\b|UNAVAILABLE|high demand|timeout|temporarily/i.test(message);
 }
 
 function thinkingLevelFor(model: string) {
@@ -162,7 +174,7 @@ async function invokeGeminiModel(apiKey: string, model: string, input: string) {
       generationConfig: {
         // The schema has many optional listing fields; leave enough room for a
         // complete structured response and an editorially useful description.
-        maxOutputTokens: 2_048,
+        maxOutputTokens: 1_536,
         responseMimeType: "application/json",
         responseJsonSchema: propertyJsonSchema,
         thinkingConfig: { thinkingLevel: thinkingLevelFor(model) },
@@ -170,7 +182,18 @@ async function invokeGeminiModel(apiKey: string, model: string, input: string) {
     }),
   });
   const body = await response.text();
-  if (!response.ok) throw new Error(body.slice(0, 1_000));
+  if (!response.ok) {
+    let message = body.slice(0, 1_000);
+    try {
+      const parsed = JSON.parse(body) as { error?: { message?: string } };
+      message = parsed.error?.message || message;
+    } catch {
+      // Keep the provider response text when it is not JSON.
+    }
+    const retryMatch = message.match(/retry in\s+([\d.]+)s/i);
+    const retryAfterMs = retryMatch ? Math.ceil(Number(retryMatch[1]) * 1_000) : null;
+    throw new GeminiRequestError(`Gemini ${response.status}: ${message}`, response.status, retryAfterMs);
+  }
 
   const parsed = JSON.parse(body) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
   const responseText = parsed.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
@@ -180,18 +203,24 @@ async function invokeGeminiModel(apiKey: string, model: string, input: string) {
 
 async function extractWithGemini(apiKey: string, text: string) {
   const input = buildGeminiExtractionInput(text);
+  const deadline = Date.now() + aiTimeoutMs();
   let lastError: unknown;
   for (const model of modelCandidates()) {
-    for (let attempt = 0; attempt < MAX_TEMPORARY_MODEL_ATTEMPTS; attempt += 1) {
-      try {
-        const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), MODEL_REQUEST_TIMEOUT_MS);
-        return { responseText, model };
-      } catch (error) {
-        lastError = error;
-        if (!isTemporaryProviderError(error) || attempt === MAX_TEMPORARY_MODEL_ATTEMPTS - 1) break;
-        // Gemini's high-demand responses are transient; one brief retry is more
-        // reliable than immediately presenting the lower-confidence local parser.
-        await new Promise((resolve) => setTimeout(resolve, 750));
+    const cooldownUntil = modelCooldownUntil.get(model) ?? 0;
+    if (cooldownUntil > Date.now()) continue;
+
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_MODEL_REMAINING_MS) break;
+
+    try {
+      const requestTimeout = Math.min(MODEL_REQUEST_TIMEOUT_MS, remaining - 250);
+      const responseText = await withTimeout(invokeGeminiModel(apiKey, model, input), requestTimeout);
+      return { responseText, model };
+    } catch (error) {
+      lastError = error;
+      if (isTemporaryProviderError(error)) {
+        const retryAfterMs = error instanceof GeminiRequestError ? error.retryAfterMs : null;
+        modelCooldownUntil.set(model, Date.now() + Math.min(retryAfterMs ?? MODEL_COOLDOWN_MS, 120_000));
       }
     }
   }
@@ -238,12 +267,6 @@ export async function POST(request: Request) {
   if (!apiKey) {
     return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
   }
-  if (Date.now() < quotaCooldownUntil) {
-    // Google explicitly returns a retry window for free-tier quota failures.
-    // Do not make every broker wait for the same known-failed remote request.
-    return NextResponse.json({ ...localFallback(parsedRequest.data.text), analysisSource: "local" });
-  }
-
   try {
     const result = await withTimeout(extractWithGemini(apiKey, parsedRequest.data.text), aiTimeoutMs());
     const json = parseJsonResponse(result.responseText);
@@ -252,7 +275,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...normalized, analysisSource: "gemini" });
   } catch (error) {
     const reason = error instanceof Error ? error.message.replace(/\s+/g, " ").slice(0, 500) : "Unknown AI extraction failure";
-    if (/\b429\b|quota exceeded|rate limit/i.test(reason)) quotaCooldownUntil = Date.now() + AI_QUOTA_COOLDOWN_MS;
     console.error("AI property extraction failed", { userId: user?.id ?? null, reason });
     await logAppEvent({
       userId: user?.id,
