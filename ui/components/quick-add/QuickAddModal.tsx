@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, MessageSquareText, Mic, MicOff, ArrowRight, Save, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Keyboard, MessageSquareText, Mic, MicOff, ArrowRight, Save, Sparkles, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useApp } from '@/ui/context/AppContext';
 import { db } from '@/ui/lib/db';
-import { normalizeArabic, parseListingText, type ParsedListing } from '@/ui/lib/parser';
+import { normalizeArabic, type ParsedListing } from '@/ui/lib/parser';
 import { extractPropertyWithServerAI, parsedListingFromServerAI, transcribeWithServerAI } from '@/ui/lib/server-ai';
 import { PROPERTY_TYPE_LABELS, type Listing } from '@/ui/types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/components/ui/dialog';
@@ -10,6 +10,8 @@ import { cn } from '@/ui/lib/utils';
 import { autoTitle, emptyDraft, DraftEditor, type Draft } from './DraftEditor';
 import { toast } from 'sonner';
 import { extractGoogleMapsUrl, parseCoordinatesFromGoogleMapsUrl } from '@/lib/google-maps';
+import { formatProfessionalDescription } from '@/lib/property-ai-extraction';
+import { reconcileReviewFlags, reviewWarnings, type ReviewFlag } from '@/lib/review-warnings';
 
 type Tab = 'manual' | 'paste' | 'voice';
 type Step = 'input' | 'review';
@@ -20,25 +22,21 @@ const TABS: Array<{ key: Tab; label: string; icon: typeof Keyboard; hint: string
   { key: 'voice', label: 'إدخال صوتي', icon: Mic, hint: 'تحدث ثم راجع النص' },
 ];
 
-function inferTitleTypeLabel(rawText: string, draft: Draft): string | undefined {
+export function inferTitleTypeLabel(rawText: string, draft: Draft): string | undefined {
   const custom = typeof draft.fields.customPropertyType === 'string' ? draft.fields.customPropertyType.trim() : '';
+  if (draft.propertyType === 'land' || draft.propertyType === 'block') return undefined;
   if (custom) return custom.split(/\s+/).slice(0, 3).join(' ');
 
   const text = normalizeArabic(rawText).replace(/\s+/g, ' ');
-  const matches: Array<[RegExp, string]> = [
-    [/مبن[ىي]\s+مكتبي/, 'مبنى مكتبي'],
-    [/برجين/, 'برجين'],
-    [/ابراج/, 'أبراج'],
-    [/شقتين/, 'شقتين'],
-    [/شقق/, 'شقق'],
-    [/فلتين|فيلتين|فيلاين/, 'فلتين'],
-    [/فلل/, 'فلل'],
-    [/عمارتين/, 'عمارتين'],
-    [/عمائر/, 'عمائر'],
-    [/مزرعتين/, 'مزرعتين'],
-    [/مزارع/, 'مزارع'],
-  ];
-  return matches.find(([pattern]) => pattern.test(text))?.[1];
+  const matches: Partial<Record<Draft['propertyType'], Array<[RegExp, string]>>> = {
+    office: [[/مبن[ىي]\s+مكتبي/, 'مبنى مكتبي']],
+    tower: [[/برجين/, 'برجين'], [/ابراج/, 'أبراج']],
+    apartment: [[/شقتين/, 'شقتين'], [/شقق/, 'شقق']],
+    villa: [[/فلتين|فيلتين|فيلاين/, 'فلتين'], [/فلل/, 'فلل']],
+    building: [[/عمارتين/, 'عمارتين'], [/عمائر/, 'عمائر']],
+    farm: [[/مزرعتين/, 'مزرعتين'], [/مزارع/, 'مزارع']],
+  };
+  return matches[draft.propertyType]?.find(([pattern]) => pattern.test(text))?.[1];
 }
 
 async function draftWithGoogleMapsPin(draft: Draft, rawText: string): Promise<Draft> {
@@ -73,7 +71,7 @@ async function draftWithGoogleMapsPin(draft: Draft, rawText: string): Promise<Dr
   return { ...draft, fields: { ...draft.fields, googleMapsUrl: mapUrl } };
 }
 
-function draftFromParsed(parsed: ParsedListing, source: 'whatsapp' | 'voice', rawText: string, fallbackKind: 'offer' | 'request'): Draft {
+export function draftFromParsed(parsed: ParsedListing, source: 'whatsapp' | 'voice', rawText: string, fallbackKind: 'offer' | 'request', allowLocalNotesFallback = true): Draft {
   const base = emptyDraft(parsed.kind ?? fallbackKind, source);
   const draft: Draft = {
     ...base,
@@ -93,8 +91,10 @@ function draftFromParsed(parsed: ParsedListing, source: 'whatsapp' | 'voice', ra
   if ('adLicense' in parsed && typeof parsed.adLicense === 'string') draft.adLicense = parsed.adLicense;
   if ('falLicense' in parsed && typeof parsed.falLicense === 'string') draft.falLicense = parsed.falLicense;
   if ('category' in parsed && typeof parsed.category === 'string') draft.category = parsed.category;
-  if ('notes' in parsed && typeof parsed.notes === 'string' && parsed.notes.trim()) draft.notes = parsed.notes.trim();
-  else if (rawText.trim()) draft.notes = rawText.trim();
+  const parsedNotes = 'notes' in parsed && typeof parsed.notes === 'string' ? parsed.notes.trim() : '';
+  draft.notes = parsedNotes && normalizeArabic(parsedNotes).trim() !== normalizeArabic(rawText).trim()
+    ? parsedNotes
+    : allowLocalNotesFallback ? formatProfessionalDescription(rawText, parsed) : '';
   if ('contactNumber' in parsed && typeof parsed.contactNumber === 'string') {
     if (draft.kind === 'offer') draft.ownerPhone = parsed.contactNumber;
     else draft.clientPhone = parsed.contactNumber;
@@ -115,6 +115,9 @@ export function QuickAddModal() {
   const [step, setStep] = useState<Step>('input');
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(quickAddDefaultKind, 'manual'));
   const [parsed, setParsed] = useState<ParsedListing | null>(null);
+  // Server-computed review warnings; reconciled against the current draft at render time
+  // so a map pin or a manual edit removes warnings it has resolved.
+  const [reviewFlags, setReviewFlags] = useState<ReviewFlag[]>([]);
 
   // paste / voice state
   const [pasteText, setPasteText] = useState('');
@@ -123,11 +126,11 @@ export function QuickAddModal() {
   const [voiceSupported, setVoiceSupported] = useState(true);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiProgress, setAiProgress] = useState('');
+  const [aiError, setAiError] = useState('');
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const analysisRunRef = useRef(0);
-  const userEditedAnalysisRunRef = useRef(0);
 
   const attachMapPinInBackground = (base: Draft, rawText: string, runId: number) => {
     void draftWithGoogleMapsPin(base, rawText).then((pinned) => {
@@ -148,19 +151,21 @@ export function QuickAddModal() {
   };
 
   const updateDraftFromEditor = (next: Draft) => {
-    userEditedAnalysisRunRef.current = analysisRunRef.current;
     setDraft(next);
   };
 
   // reset when opened
   useEffect(() => {
+    analysisRunRef.current += 1;
     if (quickAddOpen) {
       // The reference modal resets its complete draft whenever it opens.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setTab('manual');
       setStep('input');
       setDraft(emptyDraft(quickAddDefaultKind, 'manual'));
+      setAiError('');
       setParsed(null);
+      setReviewFlags([]);
       setPasteText('');
       setVoiceText('');
       setListening(false);
@@ -209,48 +214,31 @@ export function QuickAddModal() {
       return;
     }
     setAiBusy(true);
-    setAiProgress(source === 'voice' ? 'يتم تحليل التفريغ محلياً...' : 'يتم تحليل النص محلياً...');
+    setAiError('');
+    setAiProgress('يحلل AI النص ويجهز الحقول والملاحظات...');
     const runId = ++analysisRunRef.current;
-    userEditedAnalysisRunRef.current = 0;
     try {
-      const localParsed = parseListingText(text);
-      const localDraft = draftFromParsed(localParsed, source, text, quickAddDefaultKind);
-      setParsed(localParsed);
-      setDraft(localDraft);
+      const serverData = await extractPropertyWithServerAI(text);
+      if (analysisRunRef.current !== runId) return;
+      const result = parsedListingFromServerAI(serverData, quickAddDefaultKind, text);
+      const nextDraft = draftFromParsed(result, source, text, quickAddDefaultKind, false);
+      setParsed(result);
+      setReviewFlags(serverData.reviewFlags ?? reviewWarnings(serverData, text));
+      setDraft(nextDraft);
       setStep('review');
-      setAiBusy(false);
-      setAiProgress('يتم تحسين التحليل عبر Gemini في الخلفية...');
-      toast.success('تم تحليل الإعلان فورياً للمراجعة.');
-      attachMapPinInBackground(localDraft, text, runId);
-
-      try {
-        const serverData = await extractPropertyWithServerAI(text);
-        if (analysisRunRef.current !== runId) return;
-        if (serverData.analysisSource === 'local') {
-          // The immediate deterministic result already contains the same local parser
-          // output. Do not replace it with an artificial "Gemini 55%" presentation.
-          toast.info('تعذر اتصال AI حالياً؛ تم إبقاء التحليل المحلي السريع للمراجعة.');
-          return;
-        }
-        const aiParsed = parsedListingFromServerAI(serverData, quickAddDefaultKind);
-        const aiDraft = draftFromParsed(aiParsed, source, text, quickAddDefaultKind);
-        if (localDraft.fields.locationKind && aiDraft.district === localDraft.district) {
-          aiDraft.fields = { ...aiDraft.fields, locationKind: localDraft.fields.locationKind };
-          aiDraft.title = autoTitle(aiDraft, inferTitleTypeLabel(text, aiDraft));
-        }
-        setParsed(aiParsed);
-        if (userEditedAnalysisRunRef.current !== runId) setDraft(aiDraft);
-        attachMapPinInBackground(aiDraft, text, runId);
-        toast.success('تم تحسين التحليل عبر AI.');
-      } catch {
-        if (analysisRunRef.current === runId) toast.info('تم التحليل المحلي فورياً، ويمكنك متابعة المراجعة والحفظ.');
-      } finally {
-        if (analysisRunRef.current === runId) setAiProgress('');
+      attachMapPinInBackground(nextDraft, text, runId);
+      if (!nextDraft.notes) toast.warning('لم يتمكن AI من صياغة الملاحظات؛ أضفها بعد مراجعة الحقول.');
+      else toast.success('اكتمل تحليل الإعلان عبر AI.');
+    } catch (error) {
+      if (analysisRunRef.current !== runId) return;
+      const message = error instanceof Error ? error.message : 'لم يكتمل تحليل الإعلان. النص محفوظ؛ أعد المحاولة.';
+      setAiError(message);
+      toast.error(message);
+    } finally {
+      if (analysisRunRef.current === runId) {
+        setAiBusy(false);
+        setAiProgress('');
       }
-    } catch {
-      setAiBusy(false);
-      setAiProgress('');
-      toast.error('تعذر تحليل النص. جرّب نصاً أوضح.');
     }
   };
 
@@ -307,7 +295,8 @@ export function QuickAddModal() {
               {TABS.map(({ key, label, icon: Icon, hint }) => (
                 <button
                   key={key}
-                  onClick={() => setTab(key)}
+                  disabled={aiBusy}
+                  onClick={() => { setTab(key); setAiError(''); }}
                   className={cn(
                     'rounded-xl border p-2.5 sm:p-3 text-center transition-all',
                     tab === key
@@ -340,18 +329,21 @@ export function QuickAddModal() {
                   </div>
                   <textarea
                     value={pasteText}
+                    disabled={aiBusy}
                     onChange={(e) => setPasteText(e.target.value)}
                     rows={8}
                     placeholder={'مثال:\nأرض للبيع حي الياسمين مساحة 600 شارع 20 شمالية سوم 850000 وحدها 900000\nأو:\nفيلا للايجار حي النرجس 450 متر عمرها 3 سنوات درج صالة الصافي 2.8 مليون'}
                     className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-3 text-sm text-white outline-none focus:border-[#c9972f]/60 resize-none leading-relaxed placeholder:text-muted-foreground/60"
                   />
+                  {aiProgress && <p role="status" className="text-xs font-bold text-[#e5bc55] text-center">{aiProgress}</p>}
+                  {aiError && <p role="alert" className="text-sm text-amber-300 leading-relaxed">{aiError}</p>}
                   <button
                     disabled={aiBusy}
                     onClick={() => void analyze(pasteText, 'whatsapp')}
                     className="w-full gold-gradient text-[#0f1f3d] font-extrabold rounded-xl py-3 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all"
                   >
-                    <Sparkles className="w-5 h-5" />
-                    تحليل النص والانتقال للمراجعة
+                    {aiError ? <RefreshCw className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                    {aiError ? 'إعادة محاولة التحليل' : 'تحليل النص والانتقال للمراجعة'}
                   </button>
                 </div>
               )}
@@ -360,7 +352,7 @@ export function QuickAddModal() {
                 <div className="space-y-3 pt-1">
                   {!voiceSupported ? (
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 leading-relaxed">
-                      ⚠️ متصفحك لا يدعم التسجيل الصوتي المباشر. يمكنك كتابة النص يدوياً أدناه وسيمر بنفس محلل Gemini.
+                      ⚠️ متصفحك لا يدعم التسجيل الصوتي المباشر. يمكنك كتابة النص يدوياً أدناه وسيمر بنفس محلل AI.
                     </div>
                   ) : (
                     <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center">
@@ -386,19 +378,21 @@ export function QuickAddModal() {
                   )}
                   <textarea
                     value={voiceText}
+                    disabled={aiBusy}
                     onChange={(e) => setVoiceText(e.target.value)}
                     rows={5}
                     placeholder="سيظهر النص المفرّغ هنا — يمكنك تعديله قبل التحليل…"
                     className="w-full bg-secondary/50 border border-border rounded-xl px-3.5 py-3 text-sm text-white outline-none focus:border-[#c9972f]/60 resize-none leading-relaxed"
                   />
                   {aiProgress && <p className="text-xs font-bold text-[#e5bc55] text-center">{aiProgress}</p>}
+                  {aiError && <p role="alert" className="text-sm text-amber-300 leading-relaxed">{aiError}</p>}
                   <button
                     disabled={aiBusy || !voiceText.trim()}
                     onClick={() => void analyze(voiceText, 'voice')}
                     className="w-full gold-gradient text-[#0f1f3d] font-extrabold rounded-xl py-3 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.99] transition-all"
                   >
-                    <Sparkles className="w-5 h-5" />
-                    تحليل التفريغ الصوتي والانتقال للمراجعة
+                    {aiError ? <RefreshCw className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                    {aiError ? 'إعادة محاولة التحليل' : 'تحليل التفريغ الصوتي والانتقال للمراجعة'}
                   </button>
                 </div>
               )}
@@ -430,11 +424,19 @@ export function QuickAddModal() {
                     <span className="text-[11px] font-bold px-2 py-1 rounded-lg bg-[#c9972f]/15 text-[#e5bc55] border border-[#c9972f]/30">
                       {PROPERTY_TYPE_LABELS[parsed.propertyType]}
                     </span>
-                    {parsed.confidence.map((c) => (
-                      <span key={c} className="text-[11px] font-semibold px-2 py-1 rounded-lg bg-secondary/80 text-slate-200 border border-border">
-                        {c}
-                      </span>
-                    ))}
+                    {[parsed.confidence[0], ...reconcileReviewFlags(reviewFlags, draft).map((flag) => flag.label)]
+                      .filter((label): label is string => Boolean(label))
+                      .map((label, index) => (
+                        <span
+                          key={`${index}-${label}`}
+                          className={cn(
+                            'text-[11px] font-semibold px-2 py-1 rounded-lg border',
+                            index === 0 ? 'bg-secondary/80 text-slate-200 border-border' : 'bg-amber-500/10 text-amber-200 border-amber-500/30',
+                          )}
+                        >
+                          {label}
+                        </span>
+                      ))}
                   </div>
                 </div>
               )}

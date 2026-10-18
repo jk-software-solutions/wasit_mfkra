@@ -17,7 +17,9 @@ export async function logAppEvent({ userId, type, entityType = null, entityId = 
       `,
       [userId || null, type, entityType, entityId, metadata],
     );
-  } catch {
-    // Analytics logging must never block the production workflow.
+  } catch (error) {
+    // Analytics logging must never block the production workflow, but a silent
+    // write failure would make "no failure events" look like "no failures".
+    console.warn("app event write failed", { type, reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" });
   }
 }

@@ -1,8 +1,13 @@
-import { landMeterFromTotal, landTotalFromMeter, type ParsedListing } from './parser';
+import type { ParsedListing } from './parser';
 import type { ListingKind, PropertyCategory, PropertyType } from '@/ui/types';
+import { reviewWarnings, type ReviewFlag } from '@/lib/review-warnings';
 
 export type ServerPropertyData = {
-  analysisSource?: 'gemini' | 'local';
+  analysisSource?: 'openrouter' | 'local';
+  /** Correlation id shared by the UI error, the API event and provider attempts. */
+  requestId?: string;
+  /** Stable Arabic review warnings computed by the server from the final data. */
+  reviewFlags?: ReviewFlag[];
   recordType: 'offer' | 'request';
   transactionType: 'sale' | 'rent' | 'buy' | 'rent_request' | null;
   propertyType: 'land' | 'residential_land' | 'commercial_land' | 'villa' | 'apartment' | 'building' | 'block' | 'farm' | 'office' | 'shop' | 'rest_house' | 'floor' | 'tower' | 'warehouse' | 'other' | null;
@@ -57,43 +62,79 @@ export type ServerPropertyData = {
   confidence: number;
 };
 
-class AiExtractionRequestError extends Error {
-  constructor(message: string, readonly retryable: boolean) {
+export class AiExtractionRequestError extends Error {
+  constructor(message: string, readonly retryable: boolean, readonly requestId: string, readonly category?: string) {
     super(message);
   }
 }
 
-async function requestExtraction(text: string, timeoutMs: number): Promise<ServerPropertyData> {
+/** The server answers within ~52s and Nginx gives up at 60s; wait a little longer than both. */
+const CLIENT_DEADLINE_MS = 65_000;
+/** Only a failure that came back quickly (connection refused, restart) is worth a silent retry. */
+const FAST_FAILURE_RETRY_WINDOW_MS = 10_000;
+
+export function newAnalysisRequestId() {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid) return uuid;
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Short reference the broker can quote to support; it matches the server event's requestId prefix. */
+export function requestReference(requestId: string) {
+  return requestId.slice(0, 8);
+}
+
+function withReference(message: string, requestId: string) {
+  return `${message} (مرجع: ${requestReference(requestId)})`;
+}
+
+async function requestExtraction(text: string, timeoutMs: number, requestId: string): Promise<ServerPropertyData> {
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
     response = await fetch('/api/extract-property', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-request-id': requestId },
       signal: controller.signal,
       body: JSON.stringify({ text }),
     });
+    const body = (await response.json().catch(() => null)) as (ServerPropertyData & { error?: string; retryable?: boolean; category?: string }) | null;
+    if (!response.ok || !body) {
+      // A proxy error without a JSON body (502/503) usually means the app is restarting.
+      const retryable = body?.retryable ?? (response.status === 502 || response.status === 503);
+      throw new AiExtractionRequestError(withReference(body?.error || 'تعذر تحليل النص عبر AI.', body?.requestId ?? requestId), retryable, body?.requestId ?? requestId, body?.category);
+    }
+    if (body.analysisSource === 'local') {
+      throw new AiExtractionRequestError(withReference('لم يكتمل تحليل الإعلان عبر AI. النص محفوظ؛ أعد المحاولة.', requestId), false, requestId, 'legacy_local');
+    }
+    return { ...body, requestId: body.requestId ?? requestId };
   } catch (error) {
+    if (error instanceof AiExtractionRequestError) throw error;
     const isTimeout = error instanceof DOMException && error.name === 'AbortError';
-    throw new AiExtractionRequestError(isTimeout ? 'انتهت مهلة التحليل عبر AI.' : 'تعذر الاتصال بخدمة التحليل عبر AI.', !isTimeout);
+    throw new AiExtractionRequestError(
+      withReference(isTimeout ? 'انتهت مهلة التحليل عبر AI. النص محفوظ؛ أعد المحاولة.' : 'تعذر الاتصال بخدمة التحليل عبر AI. النص محفوظ؛ أعد المحاولة.', requestId),
+      !isTimeout,
+      requestId,
+      isTimeout ? 'timeout' : 'network',
+    );
   } finally {
     globalThis.clearTimeout(timeout);
   }
-  const body = (await response.json().catch(() => null)) as (ServerPropertyData & { error?: string }) | null;
-  if (!response.ok || !body) {
-    throw new AiExtractionRequestError(body?.error || 'تعذر تحليل النص عبر AI.', response.status >= 500);
-  }
-  return body;
 }
 
-export async function extractPropertyWithServerAI(text: string, timeoutMs = 27_000): Promise<ServerPropertyData> {
+export async function extractPropertyWithServerAI(text: string, timeoutMs = CLIENT_DEADLINE_MS, requestId = newAnalysisRequestId()): Promise<ServerPropertyData> {
+  const started = Date.now();
+  const deadline = started + timeoutMs;
   try {
-    return await requestExtraction(text, timeoutMs);
+    return await requestExtraction(text, timeoutMs, requestId);
   } catch (error) {
     if (!(error instanceof AiExtractionRequestError) || !error.retryable) throw error;
-    // Quota failures are non-retryable; transient network/server failures get one short retry.
-    return requestExtraction(text, Math.min(timeoutMs, 4_000));
+    const remaining = deadline - Date.now();
+    // After a long wait the server may still be processing the first request;
+    // a second request would only add provider load, so leave the retry to the broker.
+    if (remaining <= 0 || Date.now() - started > FAST_FAILURE_RETRY_WINDOW_MS) throw error;
+    return requestExtraction(text, remaining, `${requestId}-r1`);
   }
 }
 
@@ -121,10 +162,11 @@ function propertyTypeFromAI(type: ServerPropertyData['propertyType']): PropertyT
   if (type === 'floor') return 'floor';
   if (type === 'farm') return 'farm';
   if (type === 'other') return 'other';
-  return 'land';
+  if (type === 'land' || type === 'residential_land' || type === 'commercial_land') return 'land';
+  return 'other';
 }
 
-export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind: ListingKind): ParsedListing & {
+export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind: ListingKind, sourceText = ''): ParsedListing & {
   adLicense?: string;
   falLicense?: string;
   category?: PropertyCategory;
@@ -179,22 +221,13 @@ export function parsedListingFromServerAI(data: ServerPropertyData, fallbackKind
   if (data.annualIncome) fields.annualIncome = data.annualIncome;
   if (data.offerCapacity) fields.offerCapacity = data.offerCapacity;
 
+  // Review warnings come from a fixed Arabic contract, never from raw model text.
+  const reviewFlags = data.reviewFlags ?? reviewWarnings(data, sourceText);
   const confidence = [
-    'تمت مراجعة الحقول عبر Gemini',
-    ...data.missingFields.slice(0, 4).map((field) => `يراجع: ${field}`),
+    data.analysisSource === 'local' ? 'تحليل محلي — راجع الحقول قبل الحفظ' : 'تمت مراجعة الحقول عبر AI',
+    ...reviewFlags.map((flag) => flag.label),
   ];
-  let priceAsk = kind === 'request' ? (data.maximumBudget ?? data.price ?? undefined) : (data.price ?? undefined);
-  const area = typeof fields.area === 'number' ? fields.area : undefined;
-  const meterPrice = typeof fields.meterPrice === 'number' ? fields.meterPrice : undefined;
-  if ((propertyType === 'land' || propertyType === 'block') && area) {
-    if (meterPrice && priceAsk === undefined && !data.priceBid) {
-      priceAsk = landTotalFromMeter(meterPrice, area);
-    } else if (!meterPrice) {
-      const basis = priceAsk ?? data.priceBid ?? undefined;
-      const calculatedMeter = landMeterFromTotal(basis, area);
-      if (calculatedMeter) fields.meterPrice = calculatedMeter;
-    }
-  }
+  const priceAsk = kind === 'request' ? (data.maximumBudget ?? data.price ?? undefined) : (data.price ?? undefined);
 
   return {
     kind,

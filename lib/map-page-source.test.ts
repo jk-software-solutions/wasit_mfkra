@@ -151,8 +151,11 @@ describe('reference frontend integration', () => {
     const extract = source('app', 'api', 'extract-property', 'route.ts');
     const schema = source('lib', 'property-schema.ts');
     expect(extract).toContain('SYSTEM_INSTRUCTION');
-    expect(extract).toContain('Saudi broker dialect');
-    expect(extract).toContain('Never infer');
+    // The prompt is Arabic and AI-first: the whole ad is the only source of truth,
+    // nothing is inferred from the profile, map or general knowledge.
+    expect(extract).toContain('محلل إعلانات عقارية سعودي');
+    expect(extract).toContain('مصدر الحقيقة الوحيد');
+    expect(extract).not.toContain('parseListingText(');
     expect(schema).toContain('technicalRequirements');
     expect(schema).toContain('minimumArea');
     expect(schema).toContain('maximumArea');
