@@ -14,6 +14,7 @@ describe('approved public landing page', () => {
     expect(html).toContain('كل شغلك العقاري.');
     expect(html).toContain('ثلاث خطوات تغيّر يومك العقاري.');
     expect(html).toContain('grid-template-columns:1.05fr .95fr');
+    expect(html).toContain('href="/pwa-icon.svg"');
   });
 
   it('keeps the approved page navigation in source order', () => {
